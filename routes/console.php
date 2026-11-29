@@ -14,5 +14,5 @@ Schedule::command('idempotency:prune --hours=72')->daily();
 // Proses antrean jurnal transaksi gudang secara berkala
 Schedule::command('jurnal:proses-gudang')->everyMinute();
 
-// Lepas reservasi rekomendasi surplus-defisit setelah masa berlaku 48 jam
-Schedule::command('gudang:lepaskan-reservasi-surplus')->everyMinute();
+// Cek stok minimum dan kirim notifikasi ke admin_gudang setiap jam
+Schedule::command('gudang:cek-stok-minimum')->hourly();

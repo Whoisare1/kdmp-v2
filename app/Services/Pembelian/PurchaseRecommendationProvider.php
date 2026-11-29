@@ -12,10 +12,10 @@ use Illuminate\Support\Collection;
  * The provider returns only records where jenis_rekomendasi is "pembelian",
  * id_entitas_tujuan matches the requested entity, and status is "menunggu".
  * Each record includes the request line, buyer's catalog item, KG purchase
- * conversion and quantity in KG, target business unit and warehouse, plus
- * candidate suppliers and their available quantity and standard selling price
- * when known. This layer only prefills the PO form; it must not create or
- * approve a purchase.
+ * conversion and quantity in KG, target
+ * business unit and warehouse, plus candidate suppliers and their available
+ * quantity and standard selling price when known. This layer only prefills the
+ * PO form; it must not create or approve a purchase.
  */
 interface PurchaseRecommendationProvider
 {

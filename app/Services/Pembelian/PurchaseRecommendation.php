@@ -14,7 +14,7 @@ use Illuminate\Support\Collection;
 final readonly class PurchaseRecommendation
 {
     /**
-     * @param  Collection<int, PurchaseSupplierCandidate>  $supplierCandidates
+     * @param Collection<int, PurchaseSupplierCandidate> $supplierCandidates
      */
     public function __construct(
         public string $id,
@@ -40,14 +40,16 @@ final readonly class PurchaseRecommendation
         if ($this->supplierCandidates->contains(fn ($candidate) => ! $candidate instanceof PurchaseSupplierCandidate)) {
             throw new \InvalidArgumentException('Kandidat pemasok harus berupa PurchaseSupplierCandidate.');
         }
-        if ($this->supplierCandidates->contains(fn (PurchaseSupplierCandidate $candidate) => (int) $candidate->pihak->id_entitas !== $this->idEntitasTujuan)) {
+        if ($this->supplierCandidates->contains(fn (PurchaseSupplierCandidate $candidate) =>
+            (int) $candidate->pihak->id_entitas !== $this->idEntitasTujuan)) {
             throw new \InvalidArgumentException('Pihak pemasok harus terdaftar pada entitas tujuan.');
         }
     }
 
     public function preferredSupplier(): ?PurchaseSupplierCandidate
     {
-        return $this->supplierCandidates->first(fn (PurchaseSupplierCandidate $candidate) => $candidate->availableQuantity === null
+        return $this->supplierCandidates->first(fn (PurchaseSupplierCandidate $candidate) =>
+            $candidate->availableQuantity === null
             || $candidate->availableQuantity + 0.00005 >= $this->quantity);
     }
 }
