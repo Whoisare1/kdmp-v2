@@ -36,12 +36,8 @@
             'match' => 'survei.*',
             'roles' => ['surveyor', 'manajer'],
             'items' => [
-                ['label' => 'Dashboard Survei', 'route' => 'survei.dashboard.index', 'match' => 'survei.dashboard.*'],
-                ['label' => 'Sesi Survei', 'route' => 'survei.sesi.index', 'match' => 'survei.sesi.*'],
-                ['label' => 'Data RT', 'route' => 'survei.rt.index', 'match' => 'survei.rt.*'],
-                ['label' => 'Produsen Desa', 'route' => 'survei.produsen.index', 'match' => 'survei.produsen.*'],
-                ['label' => 'Validasi Survei', 'route' => 'survei.validasi.index', 'match' => 'survei.validasi.*'],
-                ['label' => 'Bank Pertanyaan', 'route' => 'survei.pertanyaan.index', 'match' => 'survei.pertanyaan.*'],
+                ['label' => 'Pendataan Penduduk', 'route' => 'pendataan.penduduk.index', 'match' => 'pendataan.penduduk.*'],
+                ['label' => 'Profil Petani', 'route' => 'pendataan.petani.index', 'match' => 'pendataan.petani.*'],
             ]
         ],
         [

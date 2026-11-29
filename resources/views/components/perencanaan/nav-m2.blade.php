@@ -60,7 +60,6 @@
                           {{ $isPillActive
                               ? 'bg-ink-900 text-paper-50 shadow-xs'
                               : 'bg-paper-200/70 text-ink-700 hover:bg-paper-200 hover:text-ink-950' }}">
-                    <span>{{ $pill['icon'] }}</span>
                     <span>{{ $pill['label'] }}</span>
                 </a>
             @endforeach
