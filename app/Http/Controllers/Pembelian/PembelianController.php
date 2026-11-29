@@ -13,11 +13,12 @@ use App\Services\Pembelian\PurchaseRecommendation;
 use App\Services\Pembelian\PurchaseRecommendationProvider;
 use App\Rules\TenantOwnershipRule;
 use App\Services\PembelianService;
+use App\Services\Pembelian\PurchaseRecommendation;
+use App\Services\Pembelian\PurchaseRecommendationProvider;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -101,7 +102,7 @@ class PembelianController extends ModuleCrudController
     {
         // 1. Cek apakah ada Setoran Simpanan Pokok di simpanan_anggota,
         //    atau jurnal ber-kode SPK, atau transaksi kas masuk ke akun modal simpanan pokok (311)
-        if (Schema::hasTable('simpanan_anggota')) {
+        try {
             $adaSimpanan = DB::table('simpanan_anggota')
                 ->where('id_entitas', $idEntitas)
                 ->where('jenis', 'pokok')
@@ -110,6 +111,7 @@ class PembelianController extends ModuleCrudController
             if ($adaSimpanan) {
                 return true;
             }
+        } catch (\Throwable) {
         }
 
         $adaJurnalSpk = DB::table('jurnal_header')
@@ -122,7 +124,7 @@ class PembelianController extends ModuleCrudController
             return true;
         }
 
-        if (Schema::hasTable('kas_transaksi')) {
+        try {
             $adaKasSimpanan = DB::table('kas_transaksi')
                 ->where('id_entitas', $idEntitas)
                 ->where('jenis', 'masuk')
@@ -132,6 +134,7 @@ class PembelianController extends ModuleCrudController
             if ($adaKasSimpanan) {
                 return true;
             }
+        } catch (\Throwable) {
         }
 
         // 2. Cek apakah ada Saldo Awal Kas (Jurnal JOP / jenis SALDO_AWAL dengan debet akun kas 111%)
@@ -152,7 +155,7 @@ class PembelianController extends ModuleCrudController
         }
 
         // 3. Cek apakah saldo berjalan kas/bank di v_saldo_berjalan > 0
-        if (Schema::hasTable('v_saldo_berjalan')) {
+        try {
             $saldoKas = DB::table('v_saldo_berjalan')
                 ->where('id_entitas', $idEntitas)
                 ->where('kode_anak', 'like', '111%')
@@ -161,6 +164,7 @@ class PembelianController extends ModuleCrudController
             if ($saldoKas > 0) {
                 return true;
             }
+        } catch (\Throwable) {
         }
 
         return false;
@@ -411,6 +415,19 @@ class PembelianController extends ModuleCrudController
                 if (! $supplierRecommendation && ! $permintaanPembelian->is_external_recommendation) {
                     throw new \RuntimeException('Pilih pemasok yang termasuk dalam rekomendasi permintaan.');
                 }
+                if (
+                    $permintaanPembelian->is_external_recommendation
+                    && (
+                        $validated['source'] !== $supplierRecommendation->sumber_rekomendasi
+                        || (
+                            $supplierRecommendation->jumlah_tersedia_rekomendasi !== null
+                            && (float) $requestedItems[0]['qty_dasar']
+                                > (float) $supplierRecommendation->jumlah_tersedia_rekomendasi + 0.00005
+                        )
+                    )
+                ) {
+                    throw new \RuntimeException('Sumber atau jumlah pembelian melebihi rekomendasi pemasok Gudang.');
+                }
             }
 
             $idKasBank = $validated['id_kas_bank'] ?? null;
@@ -434,18 +451,30 @@ class PembelianController extends ModuleCrudController
                 ->values()
                 ->all();
 
-            $pembelian = PembelianService::createQuickPurchase(
-                $idEntitas,
-                (int) $validated['id_pihak'],
-                (int) $validated['id_unit_usaha'],
-                (int) $validated['id_gudang'],
-                $items,
-                $validated['jenis_pembayaran'],
-                $validated['tgl_jatuh_tempo'] ?? null,
-                $idKasBank ? (int) $idKasBank : null,
-                $validated['source'],
-                (float) ($validated['diskon'] ?? 0),
-            );
+            $pembelian = DB::transaction(function () use ($idEntitas, $validated, $items, $idKasBank, $permintaanPembelian) {
+                $pembelian = PembelianService::createQuickPurchase(
+                    $idEntitas,
+                    (int) $validated['id_pihak'],
+                    (int) $validated['id_unit_usaha'],
+                    (int) $validated['id_gudang'],
+                    $items,
+                    $validated['jenis_pembayaran'],
+                    $validated['tgl_jatuh_tempo'] ?? null,
+                    $idKasBank ? (int) $idKasBank : null,
+                    $validated['source'],
+                    (float) ($validated['diskon'] ?? 0),
+                );
+
+                if ($permintaanPembelian?->is_external_recommendation) {
+                    app(PurchaseRecommendationProvider::class)->markProcessed(
+                        (int) $idEntitas,
+                        (string) $permintaanPembelian->recommendation_id,
+                        $pembelian,
+                    );
+                }
+
+                return $pembelian;
+            });
 
             if ($permintaanPembelian) {
                 if ($permintaanPembelian->is_external_recommendation) {
@@ -476,7 +505,7 @@ class PembelianController extends ModuleCrudController
     }
 
     /**
-     * Temporary, read-only examples until the warehouse module provides real requests.
+     * Read-only planning requests retained alongside warehouse recommendations.
      *
      * @param  Collection<int, Barang>  $barangs
      * @param  Collection<int, Gudang>  $gudangs
@@ -499,7 +528,7 @@ class PembelianController extends ModuleCrudController
         $processed = collect(session('pembelian_dummy_requests_processed', []));
 
         $realItems = collect();
-        if (Schema::hasTable('permintaan_pengadaan')) {
+        try {
             $realPrs = \App\Models\Perencanaan\PermintaanPengadaan::with([
                 'detail.barang.satuanDasar',
                 'detail.barang.konversiSatuan.satuan',
@@ -531,6 +560,7 @@ class PembelianController extends ModuleCrudController
                         'barang' => $barang,
                         'id_barang' => $barang->id_barang,
                         'id_satuan' => $idSatuanKg ?? $barang->id_satuan_dasar,
+                        'id_unit_usaha' => $barang->id_unit_usaha,
                         'gudang' => $pr->gudang ?? $gudangs->first(),
                         'qty_diminta' => (float) $detail->jumlah_diminta,
                         'supplier_recommendations' => $pihaks->take(5)->values(),
@@ -540,6 +570,7 @@ class PembelianController extends ModuleCrudController
                     ]);
                 }
             }
+        } catch (\Throwable) {
         }
 
         return $realItems
