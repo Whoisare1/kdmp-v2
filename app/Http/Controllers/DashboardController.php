@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Akuntansi\ConfigShu;
-use App\Models\Akuntansi\JurnalHeader;
 use App\Models\Gudang\AntreanJurnalGudang;
 use App\Models\Gudang\KerusakanBarang;
 use App\Models\Gudang\OpnameHeader;
@@ -21,10 +19,11 @@ use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\PermintaanPengadaan;
 use App\Models\Survei\SesiSurvei;
 use App\Models\Tenant\Entitas;
-use App\Models\Tenant\PeriodeAkuntansi;
 use App\Models\Tenant\Wilayah;
 use App\Services\DemoPeranService;
+use App\Services\TenantAkuntansiService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -86,11 +85,26 @@ class DashboardController extends Controller
         $totalDefisit = $neracaSurplusDefisit->where('status_surplus_defisit', 'defisit')->count();
 
         // 3. Progres Alur Bisnis End-to-End (Tahap 1 s/d 9) untuk Entitas Aktif
+        $saldoAwalCount = 0;
+        $jurnalPostedCount = 0;
+        $periodeClosedCount = 0;
+        if ($entitasAktifId) {
+            try {
+                TenantAkuntansiService::switchToTenant($entitasAktifId);
+                $connAcc = DB::connection('akuntansi');
+                $saldoAwalCount = $connAcc->table('jurnal')->where('sumber', 'SA')->where('status_posting', 1)->count();
+                $jurnalPostedCount = $connAcc->table('jurnal')->where('status_posting', 1)->count();
+                $periodeClosedCount = $connAcc->table('periode_tutup')->count();
+            } catch (\Throwable $e) {
+                // Database akuntansi tenant belum diinisialisasi
+            }
+        }
+
         $progressE2e = [
             // Tahap 1: M0 Master & Saldo Awal
             'kas_bank'        => KasBank::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->count(),
             'barang'          => Barang::forEntitas($entitasAktifId)->count(),
-            'saldo_awal'      => JurnalHeader::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->where('jenis_jurnal', 'SALDO_AWAL')->where('status', 'POSTED')->count(),
+            'saldo_awal'      => $saldoAwalCount,
             // Tahap 2: M1 Survei Lapangan
             'sesi_survei'     => $wilayahAktifId ? SesiSurvei::where('id_wilayah', $wilayahAktifId)->count() : SesiSurvei::count(),
             // Tahap 3: M2 & M3 Neraca & PR
@@ -108,13 +122,13 @@ class DashboardController extends Controller
             'kerusakan'       => KerusakanBarang::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->count(),
             'opname'          => OpnameHeader::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->count(),
             // Tahap 8: M8/M9 Outbox, Jurnal & Keuangan
-            'jurnal_posted'   => JurnalHeader::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->where('status', 'POSTED')->count(),
+            'jurnal_posted'   => $jurnalPostedCount,
             'outbox_pending'  => AntreanJurnalGudang::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->whereIn('status', ['MENUNGGU', 'GAGAL'])->count(),
             'piutang_terbuka' => Piutang::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->whereIn('status', ['belum_lunas', 'sebagian'])->count(),
             'hutang_terbuka'  => Hutang::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->whereIn('status', ['belum_lunas', 'sebagian'])->count(),
-            // Tahap 9: M8 Tutup Bulan & Tutup Tahun
-            'periode_closed'  => PeriodeAkuntansi::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->whereIn('status', ['CLOSED', 'LOCKED'])->count(),
-            'config_shu'      => ConfigShu::withoutGlobalScopes()->where('id_entitas', $entitasAktifId)->count(),
+            // Tahap 9: M8 Tutup Buku (dari periode_tutup tenant)
+            'periode_closed'  => $periodeClosedCount,
+            'config_shu'      => 0,
         ];
 
         // 4. Ringkasan Metrik Cepat (KPI Strip)

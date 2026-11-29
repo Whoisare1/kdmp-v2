@@ -349,7 +349,7 @@ class PembelianService
                     [
                         'id_entitas' => $pembelian->id_entitas,
                         'id_pihak' => $pembelian->id_pihak,
-                        'kode_akun' => $isConsignmentIntake ? '2117' : '2111',
+                        'kode_akun' => $isConsignmentIntake ? '2112' : '2111',
                         'tanggal' => $pembelian->tanggal_transaksi,
                         'tgl_jatuh_tempo' => $pembelian->tgl_jatuh_tempo,
                         'nilai_awal' => $pembelian->total_pembelian,

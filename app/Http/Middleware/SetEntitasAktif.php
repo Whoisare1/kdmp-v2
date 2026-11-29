@@ -37,6 +37,11 @@ class SetEntitasAktif
             
             // Selalu bind 'entitas_aktif' (walaupun null) untuk mencegah BindingResolutionException
             app()->bind('entitas_aktif', fn() => $id);
+
+            // Arahkan koneksi akuntansi ke database fisik entitas aktif (Database-per-Tenant)
+            if ($id) {
+                \App\Services\TenantAkuntansiService::switchToTenant($id);
+            }
         }
 
         return $next($request);

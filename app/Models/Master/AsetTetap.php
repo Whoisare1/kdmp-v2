@@ -39,13 +39,19 @@ class AsetTetap extends Model
             return true;
         }
 
-        return DB::table('jurnal_header')
-            ->where('id_entitas', $this->id_entitas)
-            ->where('kode_transaksi', 'PNY')
-            ->where('source_id', $this->id_aset)
-            ->where('source_type', 'like', 'ASET_TETAP%')
-            ->where('status', 'POSTED')
-            ->exists();
+        try {
+            \App\Services\TenantAkuntansiService::switchToTenant((int) $this->id_entitas);
+
+            return DB::connection('akuntansi')->table('jurnal')
+                ->where('status_posting', 1)
+                ->where(function ($q) {
+                    $q->where('nota', 'like', 'PNY-%-' . $this->id_aset)
+                      ->orWhere('keterangan', 'like', '%Penyusutan%' . $this->nama_aset . '%');
+                })
+                ->exists();
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 }
 

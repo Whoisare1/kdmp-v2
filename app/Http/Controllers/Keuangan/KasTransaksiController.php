@@ -8,6 +8,8 @@ use App\Models\Keuangan\KasTransaksi;
 use App\Models\Master\KasBank;
 use App\Models\Akuntansi\Coa;
 use App\Services\Finance\JurnalService;
+use App\Services\Finance\PenyusutanAsetService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,14 +26,18 @@ class KasTransaksiController extends Controller
             ->where('is_active', 1)
             ->get();
 
-        // Hitung saldo realtime dari v_saldo_berjalan (akumulasi semua periode)
-        $saldoKas = DB::table('v_saldo_berjalan')
-            ->where('id_entitas', $idEntitas)
-            ->whereIn('kode_anak', $kasBanks->pluck('kode_akun'))
-            ->selectRaw('kode_anak, SUM(saldo_normal) as total_saldo')
-            ->groupBy('kode_anak')
-            ->get()
-            ->keyBy('kode_anak');
+        // Baca saldo langsung dari buku_besar tenant (pre-calculated, TANPA SUM / v_saldo_berjalan)
+        $saldoMap = $idEntitas
+            ? \App\Services\TenantAkuntansiService::getSaldoAkun(
+                (int) $idEntitas,
+                $kasBanks->pluck('kode_akun')->filter()->unique()->values()->all()
+            )
+            : [];
+
+        $saldoKas = collect($saldoMap)->map(fn (float $saldo, string $kode) => (object) [
+            'kode_anak'   => $kode,
+            'total_saldo' => $saldo,
+        ]);
 
         // Siapkan data items untuk tabel riwayat
         $query = KasTransaksi::with(['kasBank'])->when($idEntitas, fn($q) => $q->where('id_entitas', $idEntitas));
@@ -61,7 +67,7 @@ class KasTransaksiController extends Controller
         return view('keuangan.kas-transaksi.create', compact('kasBanks', 'akunLawan'));
     }
 
-    public function store(StoreKasTransaksiRequest $request, JurnalService $jurnalService): RedirectResponse
+    public function store(StoreKasTransaksiRequest $request, JurnalService $jurnalService, PenyusutanAsetService $penyusutanService): RedirectResponse|JsonResponse
     {
         $idEntitas = app('entitas_aktif');
         $validated = $request->validated();
@@ -142,13 +148,54 @@ class KasTransaksiController extends Controller
             $kasTrx->id_jurnal = $jurnal->id_jurnal;
             $kasTrx->status_posting = 'T';
             $kasTrx->save();
-            
+
+            // Jika Kas Keluar untuk pembelian Aset Tetap (1211/1213/1214/1216), daftarkan otomatis ke Kartu Aset Tetap
+            $jumlahAsetTerdaftar = 0;
+            if ($jenis === 'keluar' && ! empty($validated['kode_akun_lawan'])) {
+                $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
+                    (int) $idEntitas,
+                    (string) $kasTrx->kode_trx,
+                    $kasTrx->tanggal->toDateString(),
+                    (string) $kasTrx->keterangan,
+                    [[
+                        'kode_anak'    => (string) $validated['kode_akun_lawan'],
+                        'posisi'       => 'D',
+                        'nilai'        => $nilai,
+                        'keterangan'   => (string) $kasTrx->keterangan,
+                        'umur_bulan'   => $validated['umur_bulan'] ?? 0,
+                        'nilai_residu' => $validated['nilai_residu'] ?? 0,
+                    ]]
+                );
+            }
+
             DB::commit();
-            return redirect()->route('keuangan.kas-transaksi.index')->with('success', 'Transaksi kas berhasil disimpan.');
+            $infoAset = $jumlahAsetTerdaftar > 0
+                ? ' Aset tetap otomatis tercatat di Kartu Aset Tetap.'
+                : '';
+            $pesan = "Transaksi kas ({$kasTrx->kode_trx}) berhasil disimpan & diposting ke Buku Besar.{$infoAset}";
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success'  => true,
+                    'message'  => $pesan,
+                    'kode_trx' => $kasTrx->kode_trx,
+                ]);
+            }
+
+            return redirect()->route('keuangan.kas-transaksi.index')->with('success', $pesan);
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->withInput()->with('error', 'Gagal memposting transaksi: ' . $e->getMessage());
+            $errMsg = 'Gagal memposting transaksi: ' . $e->getMessage();
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $errMsg,
+                ], 422);
+            }
+
+            return back()->withInput()->with('error', $errMsg);
         }
     }
 }

@@ -1,11 +1,10 @@
 <?php
 
 use App\Http\Controllers\Akuntansi\AsetTetapController;
-use App\Http\Controllers\Akuntansi\ConfigShuController;
+use App\Http\Controllers\Akuntansi\DashboardController as AkuntansiDashboardController;
 use App\Http\Controllers\Akuntansi\JurnalController;
 use App\Http\Controllers\Akuntansi\LaporanController;
-use App\Http\Controllers\Akuntansi\TutupBulanController;
-use App\Http\Controllers\Akuntansi\TutupTahunController;
+use App\Http\Controllers\Akuntansi\TutupBukuController;
 use App\Http\Controllers\Akuntansi\SaldoAwalController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
@@ -39,7 +38,6 @@ use App\Http\Controllers\Master\GudangController as MasterGudangController;
 use App\Http\Controllers\Master\KasBankController;
 use App\Http\Controllers\Master\KomoditasController;
 use App\Http\Controllers\Master\EntitasController;
-use App\Http\Controllers\Master\PeriodeController;
 use App\Http\Controllers\Master\PihakController;
 use App\Http\Controllers\Master\SatuanController;
 use App\Http\Controllers\Master\PenggunaKoperasiController;
@@ -115,7 +113,6 @@ Route::middleware('auth')->group(function () {
         Route::resource('pihak', PihakController::class);
         Route::resource('kas-bank', KasBankController::class);
         Route::resource('gudang', MasterGudangController::class);
-        Route::resource('periode', PeriodeController::class)->only(['index', 'store', 'edit', 'update']);
         Route::resource('coa', CoaController::class);
         Route::resource('pengguna', PenggunaKoperasiController::class)->middleware('peran:manajer');
     });
@@ -256,25 +253,18 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::prefix('akuntansi')->name('akuntansi.')->middleware(['peran:akuntan', 'idempotent'])->group(function () {
+        Route::get('dashboard', [AkuntansiDashboardController::class, 'index'])->name('dashboard');
+        Route::post('jurnal/posting-semua', [JurnalController::class, 'postingSemua'])->name('jurnal.posting-semua');
         Route::post('jurnal/proses-gudang', [JurnalController::class, 'prosesGudang'])->name('jurnal.proses-gudang');
-        Route::resource('jurnal', JurnalController::class)->only(['index', 'show']);
+        Route::resource('jurnal', JurnalController::class)->only(['index', 'show', 'store']);
         Route::post('jurnal/{id}/balik', [JurnalController::class, 'balik'])->name('jurnal.balik');
         Route::get('saldo-awal', [SaldoAwalController::class, 'index'])->name('saldo-awal.index');
         Route::post('saldo-awal', [SaldoAwalController::class, 'store'])->name('saldo-awal.store');
         Route::resource('aset-tetap', AsetTetapController::class);
-        // Pembagian SHU hanya untuk Koperasi; entitas lain dialokasikan otomatis saat Tutup Tahun.
-        Route::middleware(\App\Http\Middleware\HanyaKoperasi::class)->group(function () {
-            Route::resource('config-shu', ConfigShuController::class);
-        });
-
-        Route::get('tutup-bulan', [TutupBulanController::class, 'index'])->name('tutup-bulan.index');
-        Route::post('tutup-bulan', [TutupBulanController::class, 'store'])->name('tutup-bulan.store');
-        Route::get('tutup-tahun', [TutupTahunController::class, 'index'])->name('tutup-tahun.index');
-        Route::post('tutup-tahun', [TutupTahunController::class, 'store'])->name('tutup-tahun.store');
+        Route::get('tutup-buku', [TutupBukuController::class, 'index'])->name('tutup-buku.index');
+        Route::post('tutup-buku', [TutupBukuController::class, 'store'])->name('tutup-buku.store');
 
         Route::prefix('laporan')->name('laporan.')->group(function () {
-            Route::get('neraca-saldo', [LaporanController::class, 'neracaSaldo'])->name('neraca-saldo');
-            Route::get('neraca-saldo/export-csv', [LaporanController::class, 'exportNeracaSaldoCsv'])->name('neraca-saldo.export');
             Route::get('buku-besar', [LaporanController::class, 'bukuBesar'])->name('buku-besar');
             Route::get('neraca', [LaporanController::class, 'neraca'])->name('neraca');
             Route::get('neraca/export-csv', [LaporanController::class, 'exportNeracaCsv'])->name('neraca.export');

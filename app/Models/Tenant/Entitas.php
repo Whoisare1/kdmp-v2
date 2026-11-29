@@ -6,13 +6,39 @@ use Illuminate\Database\Eloquent\Model;
 
 class Entitas extends Model
 {
+    protected $connection = 'mysql';
     protected $table = 'entitas';
     protected $primaryKey = 'id_entitas';
 
     protected $fillable = [
-        'kode_entitas', 'nama_entitas', 'jenis_entitas', 'id_wilayah', 'badan_hukum_no',
+        'kode_entitas', 'api_key', 'database_akuntansi', 'nama_entitas', 'jenis_entitas', 'id_wilayah', 'badan_hukum_no',
         'tgl_berdiri', 'tahun_buku_awal', 'is_active', 'status'
     ];
+
+    protected static function booted(): void
+    {
+        static::created(function (self $entitas) {
+            $dirty = false;
+            if (!$entitas->api_key) {
+                $slug = \Illuminate\Support\Str::slug($entitas->nama_entitas, '_');
+                $entitas->api_key = 'kdmp_key_' . $slug . '_' . substr(md5($entitas->id_entitas . 'salt_kdmp'), 0, 8);
+                $dirty = true;
+            }
+            if (!$entitas->database_akuntansi) {
+                $entitas->database_akuntansi = \App\Services\TenantAkuntansiService::defaultDatabaseNameForEntitas($entitas->id_entitas);
+                $dirty = true;
+            }
+            if ($dirty) {
+                $entitas->saveQuietly();
+            }
+
+            try {
+                \App\Services\TenantAkuntansiService::provisionTenantDatabase($entitas);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Auto-provision DB akuntansi entitas {$entitas->id_entitas} gagal: " . $e->getMessage());
+            }
+        });
+    }
 
     protected function casts(): array
     {
@@ -40,11 +66,6 @@ class Entitas extends Model
     public function wilayah()
     {
         return $this->belongsTo(Wilayah::class, 'id_wilayah');
-    }
-
-    public function periodeAkuntansi()
-    {
-        return $this->hasMany(PeriodeAkuntansi::class, 'id_entitas', 'id_entitas');
     }
 
     public function pengguna()

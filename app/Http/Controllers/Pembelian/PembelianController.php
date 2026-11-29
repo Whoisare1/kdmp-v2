@@ -13,12 +13,11 @@ use App\Services\Pembelian\PurchaseRecommendation;
 use App\Services\Pembelian\PurchaseRecommendationProvider;
 use App\Rules\TenantOwnershipRule;
 use App\Services\PembelianService;
-use App\Services\Pembelian\PurchaseRecommendation;
-use App\Services\Pembelian\PurchaseRecommendationProvider;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -114,57 +113,43 @@ class PembelianController extends ModuleCrudController
         } catch (\Throwable) {
         }
 
-        $adaJurnalSpk = DB::table('jurnal_header')
-            ->where('id_entitas', $idEntitas)
-            ->where('status', 'POSTED')
-            ->where('kode_transaksi', 'SPK')
-            ->exists();
+        try {
+            if (Schema::hasTable('kas_transaksi')) {
+                $adaKasSimpanan = DB::table('kas_transaksi')
+                    ->where('id_entitas', $idEntitas)
+                    ->where('jenis', 'masuk')
+                    ->where('kode_akun_lawan', 'like', '31%')
+                    ->exists();
 
-        if ($adaJurnalSpk) {
-            return true;
+                if ($adaKasSimpanan) {
+                    return true;
+                }
+            }
+        } catch (\Throwable) {
         }
 
+        // 2. Cek langsung ke database akuntansi tenant (TANPA v_saldo_berjalan / SUM):
+        //    - Saldo akun induk 111 (Kas & Bank) di buku_besar > 0 (hasil rollup SP)
+        //    - Atau sudah ada jurnal Saldo Awal (sumber = 'SA') / Simpanan Pokok (SPK)
         try {
-            $adaKasSimpanan = DB::table('kas_transaksi')
-                ->where('id_entitas', $idEntitas)
-                ->where('jenis', 'masuk')
-                ->where('kode_akun_lawan', 'like', '311%')
+            $saldoKasInduk = \App\Services\TenantAkuntansiService::getSaldoAkun($idEntitas, ['111'])['111'] ?? 0.0;
+            if ($saldoKasInduk > 0) {
+                return true;
+            }
+
+            $adaJurnalModalAtauSa = DB::connection('akuntansi')->table('jurnal')
+                ->where('status_posting', 1)
+                ->where(function ($q) {
+                    $q->where('sumber', 'SA')
+                      ->orWhere('nota', 'like', 'SPK%');
+                })
                 ->exists();
 
-            if ($adaKasSimpanan) {
+            if ($adaJurnalModalAtauSa) {
                 return true;
             }
-        } catch (\Throwable) {
-        }
-
-        // 2. Cek apakah ada Saldo Awal Kas (Jurnal JOP / jenis SALDO_AWAL dengan debet akun kas 111%)
-        $adaSaldoAwalKas = DB::table('jurnal_header as jh')
-            ->join('jurnal_detail as jd', 'jd.id_jurnal', '=', 'jh.id_jurnal')
-            ->where('jh.id_entitas', $idEntitas)
-            ->where('jh.status', 'POSTED')
-            ->where(function ($q) {
-                $q->where('jh.jenis_jurnal', 'SALDO_AWAL')
-                  ->orWhere('jh.kode_transaksi', 'JOP');
-            })
-            ->where('jd.kode_anak', 'like', '111%')
-            ->where('jd.debet', '>', 0)
-            ->exists();
-
-        if ($adaSaldoAwalKas) {
-            return true;
-        }
-
-        // 3. Cek apakah saldo berjalan kas/bank di v_saldo_berjalan > 0
-        try {
-            $saldoKas = DB::table('v_saldo_berjalan')
-                ->where('id_entitas', $idEntitas)
-                ->where('kode_anak', 'like', '111%')
-                ->sum('saldo_normal');
-
-            if ($saldoKas > 0) {
-                return true;
-            }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            // Jika database tenant belum diinisialisasi
         }
 
         return false;

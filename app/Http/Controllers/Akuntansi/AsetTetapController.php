@@ -12,10 +12,10 @@ use Illuminate\Http\RedirectResponse;
 class AsetTetapController extends Controller
 {
     public const KATEGORI_LIST = [
-        'peralatan' => 'Peralatan & Elektronik (1214)',
-        'kendaraan' => 'Kendaraan (1213)',
-        'gedung'    => 'Gedung & Bangunan (1212)',
-        'tanah'     => 'Tanah (1211 - Tidak Disusutkan)',
+        'peralatan' => 'Komputer & Peralatan (1214)',
+        'kendaraan' => 'Kendaraan (1216)',
+        'gedung'    => 'Gedung & Bangunan (1211)',
+        'tanah'     => 'Tanah (1213 - Tidak Disusutkan)',
     ];
 
     public function index(Request $request): View
@@ -36,14 +36,40 @@ class AsetTetapController extends Controller
 
     private function coaPilihan(): array
     {
-        $coaAktif = fn (string $prefix) => Coa::where('is_transaction', 'T')
-            ->where('is_active', 1)
-            ->where('kode_anak', 'like', $prefix);
+        $idEntitas = app()->bound('entitas_aktif') ? app('entitas_aktif') : null;
+        if ($idEntitas) {
+            try {
+                \App\Services\TenantAkuntansiService::ensureCoaPenyusutan((int) $idEntitas);
+            } catch (\Throwable $e) {
+                // Abaikan bila database tenant belum tersedia
+            }
+        }
 
-        $akunAset = $coaAktif('121%')->orderBy('kode_anak')->get();
-        $akunAkum = $coaAktif('122%')->orderBy('kode_anak')->get();
-        $akunBiaya = $coaAktif('6%')
-            ->orderByRaw("CASE WHEN kode_anak LIKE '63%' THEN 0 ELSE 1 END")
+        $coaAktif = fn () => Coa::where('is_transaction', 'T')
+            ->where('is_active', 1);
+
+        // Akun Aset Tetap: kelompok 12xx bersaldo normal Debet (V2: 1211, 1213, 1214, 1216)
+        $akunAset = $coaAktif()
+            ->where('kode_anak', 'like', '12%')
+            ->where('posisi_normal', 'D')
+            ->orderBy('kode_anak')
+            ->get();
+
+        // Akun Akumulasi Penyusutan: kontra-aset 12xx bersaldo normal Kredit (V2: 1212, 1215, 1217; V1: 122x)
+        $akunAkum = $coaAktif()
+            ->where('kode_anak', 'like', '12%')
+            ->where('posisi_normal', 'K')
+            ->orderBy('kode_anak')
+            ->get();
+
+        // Akun Biaya Penyusutan: kelompok Biaya (V2: 55x/5xx, V1: 63x/6xx), prioritaskan akun penyusutan di atas
+        $akunBiaya = $coaAktif()
+            ->where(function ($q) {
+                $q->where('kelompok', 'Biaya')
+                  ->orWhere('kode_anak', 'like', '5%')
+                  ->orWhere('kode_anak', 'like', '6%');
+            })
+            ->orderByRaw("CASE WHEN kode_anak LIKE '55%' OR kode_anak LIKE '63%' THEN 0 ELSE 1 END")
             ->orderBy('kode_anak')
             ->get();
 
@@ -59,12 +85,13 @@ class AsetTetapController extends Controller
         bool $bisaUbahPerolehan = false,
     ): array {
         $isTanah = strtolower((string) $request->input('kategori')) === 'tanah';
+        $isDilepas = ! $isCreate && strtolower((string) $request->input('status')) === 'dilepas';
 
         $rules = [
             'nama_aset'       => 'required|string|max:150',
             'kategori'        => 'required|in:tanah,gedung,kendaraan,peralatan',
             'nilai_residu'    => 'required|numeric|min:0',
-            'umur_bulan'      => $isTanah ? 'nullable|integer|min:0' : 'required|integer|min:1',
+            'umur_bulan'      => ($isTanah || $isDilepas) ? 'nullable|integer|min:0' : 'required|integer|min:1',
             'kode_akun_aset'  => 'required|string|max:10',
             'kode_akun_akum'  => $isTanah ? 'nullable|string|max:10' : 'required|string|max:10',
             'kode_akun_biaya' => $isTanah ? 'nullable|string|max:10' : 'required|string|max:10',

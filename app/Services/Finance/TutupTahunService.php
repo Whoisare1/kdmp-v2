@@ -164,23 +164,25 @@ class TutupTahunService
     {
         $idEntitas = app('entitas_aktif');
 
-        // Total Pendapatan: akun kelompok Pendapatan Ã¢â€ â€™ saldo normal Kredit
-        $totalPendapatan = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->where('bbp.periode_tahun', $tahun)
-            ->whereIn('c.kelompok', ['Pendapatan', 'Non-Operasional'])
+        // Total Pendapatan: akun kelompok Pendapatan
+        $totalPendapatan = DB::table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('c.kelompok', 'Pendapatan')
             ->where('c.posisi_normal', 'K')
-            ->sum(DB::raw('bbp.saldo_akhir_kredit - bbp.saldo_akhir_debet'));
+            ->where('c.is_transaction', 'T')
+            ->sum(DB::raw('b.kredit - b.debet'));
 
-        // Total Biaya + HPP: akun kelompok Biaya dan HPP Ã¢â€ â€™ saldo normal Debet
-        $totalBiaya = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->where('bbp.periode_tahun', $tahun)
+        // Total Biaya + HPP: akun kelompok Biaya dan HPP
+        $totalBiaya = DB::table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
             ->whereIn('c.kelompok', ['Biaya', 'HPP'])
             ->where('c.posisi_normal', 'D')
-            ->sum(DB::raw('bbp.saldo_akhir_debet - bbp.saldo_akhir_kredit'));
+            ->where('c.is_transaction', 'T')
+            ->sum(DB::raw('b.debet - b.kredit'));
 
         $labaBersih = (float) $totalPendapatan - (float) $totalBiaya;
 

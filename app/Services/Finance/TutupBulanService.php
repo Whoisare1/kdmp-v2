@@ -31,7 +31,12 @@ use Illuminate\Support\Facades\DB;
  */
 class TutupBulanService
 {
-    public function __construct(private JurnalService $jurnalService) {}
+    public function __construct(
+        private JurnalService $jurnalService,
+        private ?PenyusutanAsetService $penyusutanService = null,
+    ) {
+        $this->penyusutanService ??= app(PenyusutanAsetService::class);
+    }
 
     // =========================================================================
     // METHOD PUBLIK: cekValidasi() Ã¢â‚¬â€ dipakai Controller untuk menampilkan status
@@ -134,101 +139,7 @@ class TutupBulanService
     
     private function prosesPenyusutanAsetTetap(int $idEntitas, int $tahun, int $bulan): void
     {
-        $asetList = \App\Models\Master\AsetTetap::where('id_entitas', $idEntitas)
-            ->whereIn('status', ['aktif', 'AKTIF'])
-            ->where('umur_bulan', '>', 0)
-            ->where('kategori', '!=', 'tanah')
-            ->whereRaw('(nilai_perolehan - akum_penyusutan) > nilai_residu')
-            ->get();
-
-        if ($asetList->isEmpty()) {
-            return;
-        }
-
-        $tanggalAkhirBulan = \Carbon\Carbon::create($tahun, $bulan, 1)->endOfMonth()->toDateString();
-        $totalPenyusutan = 0;
-
-        foreach ($asetList as $aset) {
-            if (strtolower((string) $aset->kategori) === 'tanah' || (int) $aset->umur_bulan <= 0) {
-                continue;
-            }
-
-            if (! $aset->kode_akun_akum || ! $aset->kode_akun_biaya) {
-                continue;
-            }
-
-            if ($aset->tgl_perolehan && \Carbon\Carbon::parse($aset->tgl_perolehan)->gt($tanggalAkhirBulan)) {
-                continue;
-            }
-
-            $sourceType = sprintf('ASET_TETAP_%04d_%02d', $tahun, $bulan);
-
-            // Hindari duplikasi jurnal penyusutan untuk aset dan periode yang sama
-            $sudahSusut = DB::table('jurnal_header')
-                ->where('id_entitas', $idEntitas)
-                ->where('periode_tahun', $tahun)
-                ->where('periode_bulan', $bulan)
-                ->where('kode_transaksi', 'PNY')
-                ->where('source_id', $aset->id_aset)
-                ->whereIn('source_type', [$sourceType, 'ASET_TETAP'])
-                ->where('status', 'POSTED')
-                ->exists();
-            if ($sudahSusut) {
-                continue;
-            }
-
-            $nilaiSisa = $aset->nilai_perolehan - $aset->akum_penyusutan;
-            if ($nilaiSisa <= $aset->nilai_residu) {
-                continue;
-            }
-
-            // Hitung depresiasi per bulan (garis lurus)
-            $bebanPenyusutanBulanIni = ($aset->nilai_perolehan - $aset->nilai_residu) / $aset->umur_bulan;
-
-            // Jangan biarkan menyusut melebihi nilai residu
-            if ($nilaiSisa - $bebanPenyusutanBulanIni < $aset->nilai_residu) {
-                $bebanPenyusutanBulanIni = $nilaiSisa - $aset->nilai_residu;
-            }
-
-            // Dibulatkan untuk menghindari desimal ganjil
-            $bebanPenyusutanBulanIni = round($bebanPenyusutanBulanIni);
-            if ($bebanPenyusutanBulanIni <= 0) continue;
-
-            $header = [
-                'tanggal_jurnal' => $tanggalAkhirBulan,
-                'kode_transaksi' => 'PNY',
-                'jenis_jurnal'   => 'PENYESUAIAN',
-                'source_type'    => $sourceType,
-                'source_id'      => $aset->id_aset,
-                'keterangan'     => "Penyusutan Aset Tetap: {$aset->nama_aset} Periode {$bulan}-{$tahun}",
-            ];
-
-            $baris = [
-                [
-                    'kode_anak'  => $aset->kode_akun_biaya,
-                    'posisi'     => 'D',
-                    'nilai'      => $bebanPenyusutanBulanIni,
-                    'keterangan' => "Beban Penyusutan {$aset->nama_aset}"
-                ],
-                [
-                    'kode_anak'  => $aset->kode_akun_akum,
-                    'posisi'     => 'K',
-                    'nilai'      => $bebanPenyusutanBulanIni,
-                    'keterangan' => "Akum. Penyusutan {$aset->nama_aset}"
-                ]
-            ];
-
-            $this->jurnalService->postingManual($header, $baris);
-
-            // Update nilai akumulasi penyusutan di master aset
-            $aset->akum_penyusutan += $bebanPenyusutanBulanIni;
-            if (($aset->nilai_perolehan - $aset->akum_penyusutan) <= $aset->nilai_residu) {
-                $aset->status = 'habis_susut';
-            }
-            $aset->save();
-
-            $totalPenyusutan++;
-        }
+        $this->penyusutanService->prosesPeriode($idEntitas, $tahun, $bulan);
     }
 
     // =========================================================================
@@ -237,11 +148,11 @@ class TutupBulanService
 
     private function cek1TidakAdaDraft(int $idEntitas, int $tahun, int $bulan): array
     {
-        $jumlah = DB::table('jurnal_header')
+        $jumlah = DB::table('jurnal')
             ->where('id_entitas', $idEntitas)
-            ->where('periode_tahun', $tahun)
-            ->where('periode_bulan', $bulan)
-            ->where('status', 'DRAFT')
+            ->whereYear('tanggal_transaksi', $tahun)
+            ->whereMonth('tanggal_transaksi', $bulan)
+            ->where('status_posting', 0)
             ->count();
 
         return [
@@ -258,12 +169,12 @@ class TutupBulanService
 
     private function cek2TotalBalance(int $idEntitas, int $tahun, int $bulan): array
     {
-        $totals = DB::table('jurnal_header')
+        $totals = DB::table('jurnal')
             ->where('id_entitas', $idEntitas)
-            ->where('periode_tahun', $tahun)
-            ->where('periode_bulan', $bulan)
-            ->where('status', 'POSTED')
-            ->selectRaw('SUM(total_debet) as total_d, SUM(total_kredit) as total_k')
+            ->whereYear('tanggal_transaksi', $tahun)
+            ->whereMonth('tanggal_transaksi', $bulan)
+            ->where('status_posting', 1)
+            ->selectRaw('SUM(debet) as total_d, SUM(kredit) as total_k')
             ->first();
 
         $selisih = abs(($totals->total_d ?? 0) - ($totals->total_k ?? 0));
@@ -286,23 +197,15 @@ class TutupBulanService
 
     private function cek3SaldoKasBank(int $idEntitas, int $tahun, int $bulan): array
     {
-        // Ambil semua akun Kas/Bank (kode_induk biasanya 111x)
-        // Saldo negatif pada akun bertipe Debit = anomali
-        $akunNegatif = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->whereRaw('(bbp.periode_tahun * 12 + bbp.periode_bulan) <= ?', [($tahun * 12) + $bulan])
+        $akunNegatif = DB::table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
             ->where('c.kelompok', 'Aktiva')
-            ->whereIn('c.kode_anak', function ($q) {
-                // akun Kas dan Bank: kode dimulai dengan 111
-                $q->select('kode_anak')->from('master_coa')
-                  ->where('kode_anak', 'like', '111%')
-                  ->where('is_transaction', 'T');
-            })
-            ->select('bbp.kode_anak')
-            ->groupBy('bbp.kode_anak')
-            ->having(DB::raw('SUM(bbp.mutasi_debet - bbp.mutasi_kredit)'), '<', 0)
-            ->get()
+            ->where('c.kode_anak', 'like', '111%')
+            ->where('c.is_transaction', 'T')
+            ->where('b.saldo', '<', 0)
             ->count();
 
         return [
@@ -323,15 +226,12 @@ class TutupBulanService
     private function cek4SaldoPersediaan(int $idEntitas, int $tahun, int $bulan): array
     {
         // Total nilai persediaan dari buku besar (akun 112x)
-        $saldoBB = DB::table('buku_besar_periode as bbp')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->whereRaw('(bbp.periode_tahun * 12 + bbp.periode_bulan) <= ?', [($tahun * 12) + $bulan])
-            ->whereIn('bbp.kode_anak', function ($q) {
-                $q->select('kode_anak')->from('master_coa')
-                  ->where('kode_anak', 'like', '112%')
-                  ->where('is_transaction', 'T');
-            })
-            ->sum(DB::raw('bbp.mutasi_debet - bbp.mutasi_kredit'));
+        $saldoBB = DB::table('buku_besar as b')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
+            ->where('b.kode_anak', 'like', '112%')
+            ->sum('b.saldo');
 
         // Total nilai fisik stok dari tabel stok.
         // Tabel stok PK = (id_gudang, id_barang) Ã¢â‚¬â€ tidak ada id_entitas.
@@ -367,15 +267,12 @@ class TutupBulanService
     private function cek5SaldoPiutang(int $idEntitas, int $tahun, int $bulan): array
     {
         // Saldo piutang dari buku besar (akun 113x)
-        $saldoBB = DB::table('buku_besar_periode as bbp')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->whereRaw('(bbp.periode_tahun * 12 + bbp.periode_bulan) <= ?', [($tahun * 12) + $bulan])
-            ->whereIn('bbp.kode_anak', function ($q) {
-                $q->select('kode_anak')->from('master_coa')
-                  ->where('kode_anak', 'like', '113%')
-                  ->where('is_transaction', 'T');
-            })
-            ->sum(DB::raw('bbp.mutasi_debet - bbp.mutasi_kredit'));
+        $saldoBB = DB::table('buku_besar as b')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
+            ->where('b.kode_anak', 'like', '113%')
+            ->sum('b.saldo');
 
         // Total sisa piutang dari buku pembantu
         // Status: 'belum_lunas' atau 'sebagian' (bukan 'OPEN'/'PARTIAL')
@@ -407,18 +304,15 @@ class TutupBulanService
     private function cek6SaldoHutang(int $idEntitas, int $tahun, int $bulan): array
     {
         // Saldo hutang dari buku besar (akun 211x dan 212x)
-        $saldoBB = DB::table('buku_besar_periode as bbp')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->whereRaw('(bbp.periode_tahun * 12 + bbp.periode_bulan) <= ?', [($tahun * 12) + $bulan])
-            ->whereIn('bbp.kode_anak', function ($q) {
-                $q->select('kode_anak')->from('master_coa')
-                  ->where(function ($q2) {
-                      $q2->where('kode_anak', 'like', '211%')
-                         ->orWhere('kode_anak', 'like', '212%');
-                  })
-                  ->where('is_transaction', 'T');
+        $saldoBB = DB::table('buku_besar as b')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
+            ->where(function ($q) {
+                $q->where('b.kode_anak', 'like', '211%')
+                  ->orWhere('b.kode_anak', 'like', '212%');
             })
-            ->sum(DB::raw('bbp.mutasi_kredit - bbp.mutasi_debet'));
+            ->sum('b.saldo');
 
         // Total sisa hutang dari buku pembantu
         // Status: 'belum_lunas' atau 'sebagian' (bukan 'OPEN'/'PARTIAL')
@@ -451,15 +345,12 @@ class TutupBulanService
     {
         // Akun persediaan konsinyasi biasanya 113x (piutang konsinyasi)
         // atau akun khusus yang sudah diset di COA
-        $saldoBB = DB::table('buku_besar_periode as bbp')
-            ->where('bbp.id_entitas', $idEntitas)
-            ->whereRaw('(bbp.periode_tahun * 12 + bbp.periode_bulan) <= ?', [($tahun * 12) + $bulan])
-            ->whereIn('bbp.kode_anak', function ($q) {
-                $q->select('kode_anak')->from('master_coa')
-                  ->where('kode_anak', 'like', '1135%') // Piutang Konsinyasi
-                  ->where('is_transaction', 'T');
-            })
-            ->sum(DB::raw('bbp.mutasi_debet - bbp.mutasi_kredit'));
+        $saldoBB = DB::table('buku_besar as b')
+            ->where('b.id_entitas', $idEntitas)
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
+            ->where('b.kode_anak', 'like', '1135%')
+            ->sum('b.saldo');
 
         // Nilai stok konsinyasi yang masih aktif di gudang koperasi ini (sebagai penerima).
         // stok_konsinyasi punya id_entitas_penerima, qty_sisa, dan harga_titip_satuan Ã¢â‚¬â€
