@@ -1,5 +1,81 @@
-<x-layouts.app title="Hasil & Laporan M2 — Rekapitulasi Neraca Komoditas" eyebrow="Modul M2 — Laporan Perencanaan">
-    {{-- Sub Navigasi M2 (Disembunyikan saat Print) --}}
+<x-layouts.app title="Laporan Kalkulasi — Rekapitulasi Neraca Komoditas" eyebrow="Kalkulasi dan Perencanaan">
+    <style>
+            @page {
+                size: A4 landscape;
+                margin: 10mm;
+            }
+
+            @media print {
+                html,
+                body,
+                body > div,
+                body > div > div,
+                main {
+                    height: auto !important;
+                    min-height: 0 !important;
+                    overflow: visible !important;
+                }
+
+                body {
+                    background: white !important;
+                }
+
+                .print-report {
+                    width: 100% !important;
+                    overflow: visible !important;
+                }
+
+                .print-report table {
+                    table-layout: fixed;
+                    width: 100%;
+                    font-size: 7px;
+                }
+
+                .print-report th,
+                .print-report td {
+                    padding: 3px 4px !important;
+                    line-height: 1.25;
+                    overflow-wrap: anywhere;
+                }
+
+                .print-report th:nth-child(1),
+                .print-report td:nth-child(1) { width: 3%; }
+                .print-report th:nth-child(2),
+                .print-report td:nth-child(2) { width: 11%; }
+                .print-report th:nth-child(3),
+                .print-report td:nth-child(3) { width: 8%; }
+                .print-report th:nth-child(4),
+                .print-report td:nth-child(4) { width: 6%; }
+                .print-report th:nth-child(5),
+                .print-report td:nth-child(5) { width: 8%; }
+                .print-report th:nth-child(6),
+                .print-report td:nth-child(6),
+                .print-report th:nth-child(7),
+                .print-report td:nth-child(7),
+                .print-report th:nth-child(8),
+                .print-report td:nth-child(8),
+                .print-report th:nth-child(10),
+                .print-report td:nth-child(10) { width: 9%; }
+                .print-report th:nth-child(9),
+                .print-report td:nth-child(9) { width: 7%; }
+                .print-report th:nth-child(11),
+                .print-report td:nth-child(11) { width: 21%; }
+
+                .print-report tr {
+                    break-inside: avoid;
+                }
+
+                .print-report details:not([open]) > :not(summary) {
+                    display: block !important;
+                }
+
+                .print-report details > summary {
+                    display: none !important;
+                }
+            }
+    </style>
+
+    {{-- Navigasi kalkulasi (disembunyikan saat print) --}}
     <div class="print:hidden">
         <x-perencanaan.nav-m2 active="laporan" />
     </div>
@@ -15,17 +91,27 @@
     {{-- Filter & Action Bar (Disembunyikan saat Print) --}}
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-sm border border-paper-300 bg-paper-50 p-4 shadow-2xs print:hidden">
         <form method="GET" class="flex flex-wrap items-center gap-2">
+            {{-- Pemilah Desa --}}
+            <div class="flex items-center gap-1.5 rounded-sm border border-paper-300 bg-paper-100 px-3 py-1.5 text-xs font-medium text-ink-800">
+                <span class="font-mono text-[10px] uppercase text-ink-600/70">Desa:</span>
+                <select name="id_wilayah" onchange="this.form.submit()" class="bg-transparent font-semibold text-ink-950 focus:outline-none cursor-pointer">
+                    @foreach ($daftarWilayah as $dw)
+                        <option value="{{ $dw->id }}" {{ $idWilayah == $dw->id ? 'selected' : '' }}>
+                            Desa {{ $dw->nama }} {{ $dw->id == $idWilayahAsal ? '(Desa Anda)' : '' }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
             <select name="tahun" class="rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium text-ink-800 focus:border-merah-400 focus:outline-none">
                 @foreach (range(2025, 2030) as $t)
                     <option value="{{ $t }}" {{ $tahun == $t ? 'selected' : '' }}>Tahun {{ $t }}</option>
                 @endforeach
             </select>
 
-            <select name="bulan" class="rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium text-ink-800 focus:border-merah-400 focus:outline-none">
-                <option value="">Semua Bulan (Tahunan)</option>
-                @foreach ($namaBulanList as $num => $nama)
-                    <option value="{{ $num }}" {{ $bulan == $num ? 'selected' : '' }}>{{ $nama }}</option>
-                @endforeach
+            <select name="periode" class="rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium text-ink-800 focus:border-merah-400 focus:outline-none">
+                <option value="ganjil" {{ ($periode ?? 'ganjil') === 'ganjil' ? 'selected' : '' }}>Periode Ganjil (Januari–Juni)</option>
+                <option value="genap" {{ ($periode ?? 'ganjil') === 'genap' ? 'selected' : '' }}>Periode Genap (Juli–Desember)</option>
             </select>
 
             <select name="kategori" class="rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium text-ink-800 focus:border-merah-400 focus:outline-none">
@@ -65,7 +151,7 @@
     </div>
 
     {{-- Dokumen Laporan (Print-Ready) --}}
-    <div class="rounded-sm border border-paper-300 bg-paper-50 p-8 shadow-2xs print:border-0 print:p-0 print:shadow-none">
+    <div class="print-report rounded-sm border border-paper-300 bg-paper-50 p-8 shadow-2xs print:border-0 print:p-0 print:shadow-none">
         {{-- Kop Laporan --}}
         <div class="border-b-2 border-ink-900 pb-5">
             <div class="flex items-center justify-between">
@@ -74,11 +160,11 @@
                     <h1 class="font-display text-2xl font-bold text-ink-950">Laporan Rekapitulasi Neraca Komoditas Pangan</h1>
                     <p class="mt-1 text-sm text-ink-700">
                         Wilayah: <strong>{{ $wilayah?->nama ?? 'Wilayah Desa' }}</strong>
-                        • Periode: <strong>{{ $bulan ? $namaBulanList[$bulan] . ' ' : '' }}{{ $tahun }}</strong>
+                        • Periode: <strong>{{ $periode === 'ganjil' ? 'Ganjil (Januari–Juni)' : 'Genap (Juli–Desember)' }} {{ $tahun }}</strong>
                     </p>
                 </div>
                 <div class="text-right">
-                    <span class="rounded bg-paper-200 px-2 py-1 font-mono text-xs text-ink-800">DOKUMEN RESMI M2</span>
+                    <span class="rounded bg-paper-200 px-2 py-1 font-mono text-xs text-ink-800">LAPORAN KALKULASI</span>
                     <p class="mt-2 text-xs text-ink-600">Dicetak: {{ now()->format('d M Y, H:i') }} WIB</p>
                     <p class="text-xs text-ink-600">Oleh: {{ auth()->user()->nama ?? 'Sistem' }}</p>
                 </div>
@@ -109,8 +195,75 @@
             </div>
         </div>
 
+        {{-- Ringkasan status dapat dibuka saat diperlukan agar laporan lebih ringkas. --}}
+        <div class="my-6 space-y-3">
+            <details class="rounded-sm border border-merah-300 bg-merah-50/40">
+                <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                    <span class="font-display text-sm font-bold text-merah-800">🔴 Komoditas Defisit</span>
+                    <span class="font-mono text-xs font-semibold text-merah-800">{{ $totalDefisit }} komoditas <span aria-hidden="true">⌄</span></span>
+                </summary>
+                <div class="space-y-2 border-t border-merah-200 p-3">
+                    @forelse ($daftarDefisitPerSektor as $sektor => $listDefisit)
+                        <details class="rounded-sm border border-merah-200 bg-white">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 text-xs font-semibold text-ink-900">
+                                <span>Sektor {{ $sektor }}</span>
+                                <span class="font-normal text-ink-600">{{ $listDefisit->count() }} komoditas <span aria-hidden="true">⌄</span></span>
+                            </summary>
+                            <div class="divide-y divide-paper-100 border-t border-paper-200 px-3">
+                                @foreach ($listDefisit as $hDef)
+                                    <div class="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                                        <div>
+                                            <span class="font-semibold text-ink-950">{{ $hDef->komoditas?->nama }}</span>
+                                            <span class="text-[11px] text-ink-600">(Butuh {{ number_format($hDef->total_kebutuhan, 1, ',', '.') }} · Panen {{ number_format($hDef->total_ketersediaan, 1, ',', '.') }})</span>
+                                        </div>
+                                        <span class="font-mono font-bold text-merah-700">−{{ number_format(abs($hDef->selisih), 1, ',', '.') }} {{ $satuanMap[$hDef->id_komoditas] ?? 'KG' }}</span>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </details>
+                    @empty
+                        <p class="py-2 text-center text-xs text-ink-600">Tidak ada komoditas defisit pada periode ini.</p>
+                    @endforelse
+                </div>
+            </details>
+
+            <details class="rounded-sm border border-sawah-300 bg-sawah-50/40">
+                <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                    <span class="font-display text-sm font-bold text-sawah-800">🟢 Komoditas Surplus</span>
+                    <span class="font-mono text-xs font-semibold text-sawah-800">{{ $totalSurplus }} komoditas <span aria-hidden="true">⌄</span></span>
+                </summary>
+                <div class="space-y-2 border-t border-sawah-200 p-3">
+                    @forelse ($daftarSurplusPerSektor as $sektor => $listSurplus)
+                        <details class="rounded-sm border border-sawah-200 bg-white">
+                            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 text-xs font-semibold text-ink-900">
+                                <span>Sektor {{ $sektor }}</span>
+                                <span class="font-normal text-ink-600">{{ $listSurplus->count() }} komoditas <span aria-hidden="true">⌄</span></span>
+                            </summary>
+                            <div class="divide-y divide-paper-100 border-t border-paper-200 px-3">
+                                @foreach ($listSurplus as $hSur)
+                                    <div class="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                                        <div>
+                                            <span class="font-semibold text-ink-950">{{ $hSur->komoditas?->nama }}</span>
+                                            <span class="text-[11px] text-ink-600">(Panen {{ number_format($hSur->total_ketersediaan, 1, ',', '.') }} · Butuh {{ number_format($hSur->total_kebutuhan, 1, ',', '.') }})</span>
+                                        </div>
+                                        <span class="font-mono font-bold text-sawah-700">+{{ number_format($hSur->selisih, 1, ',', '.') }} {{ $satuanMap[$hSur->id_komoditas] ?? 'KG' }}</span>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </details>
+                    @empty
+                        <p class="py-2 text-center text-xs text-ink-600">Tidak ada komoditas surplus pada periode ini.</p>
+                    @endforelse
+                </div>
+            </details>
+        </div>
+
         {{-- Tabel Matriks Rekapitulasi --}}
-        <div class="overflow-hidden">
+        <details class="overflow-hidden rounded-sm border border-paper-200">
+            <summary class="cursor-pointer list-none bg-paper-100 px-3 py-3 text-sm font-semibold text-ink-900">
+                Rincian lengkap neraca ({{ $items->count() }} baris) <span class="float-right font-normal text-ink-600">Klik untuk melihat ⌄</span>
+            </summary>
+            <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
                 <thead>
                     <tr class="border-b-2 border-paper-300 bg-paper-100 font-mono text-[11px] uppercase tracking-wide text-ink-700">
@@ -119,8 +272,8 @@
                         <th class="py-2.5 px-3">Kategori</th>
                         <th class="py-2.5 px-3 text-center">Satuan</th>
                         <th class="py-2.5 px-3 text-center">Periode</th>
-                        <th class="py-2.5 px-3 text-right">Kebutuhan (M2)</th>
-                        <th class="py-2.5 px-3 text-right">Ketersediaan (M1)</th>
+                        <th class="py-2.5 px-3 text-right">Kebutuhan Kalkulasi</th>
+                        <th class="py-2.5 px-3 text-right">Ketersediaan Survei</th>
                         <th class="py-2.5 px-3 text-right">Selisih</th>
                         <th class="py-2.5 px-3 text-center">Status</th>
                         <th class="py-2.5 px-3 text-right">Kecukupan</th>
@@ -163,9 +316,17 @@
                             </td>
                             <td class="py-2 px-3 text-[11px] text-ink-700">
                                 @if ($item->status_surplus_defisit === 'defisit')
-                                    <span class="text-merah-700 font-medium">Ajukan PR Pengadaan (M3)</span>
+                                    @if ($idWilayah === $idWilayahAsal)
+                                        <a href="{{ route('perencanaan.rekomendasi-pengadaan.index') }}" class="font-semibold text-merah-700 underline print:hidden">Lihat rekomendasi pengadaan</a>
+                                    @else
+                                        <span class="font-medium text-merah-700">Defisit desa pembanding</span>
+                                    @endif
                                 @elseif ($item->status_surplus_defisit === 'surplus')
-                                    <span class="text-sawah-700">Potensi Konsinyasi Antar Desa (M7)</span>
+                                    @if ($idWilayah === $idWilayahAsal)
+                                        <a href="{{ route('perencanaan.neraca-komoditas.show', $item->id_hasil) }}" class="font-semibold text-sawah-700 underline print:hidden">Lihat tindak lanjut Gudang</a>
+                                    @else
+                                        <span class="text-sawah-700">Potensi tindak lanjut Gudang</span>
+                                    @endif
                                 @else
                                     <span class="text-ink-600">Kebutuhan Mandiri Tercukupi</span>
                                 @endif
@@ -180,14 +341,15 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+            </div>
+        </details>
 
         {{-- Lembar Pengesahan / Tanda Tangan --}}
         <div class="mt-12 grid grid-cols-2 gap-8 border-t border-paper-300 pt-6 text-xs text-ink-800">
             <div>
                 <p class="font-mono text-[10px] uppercase tracking-wide text-ink-600">Catatan Perencanaan:</p>
                 <p class="mt-1 text-[11px] text-ink-600 leading-relaxed">
-                    Data neraca dihitung berdasarkan estimasi konsumsi standar gizi per kapita harian dan ketersediaan panen lokal yang dilaporkan pada modul M1. Dokumen ini menjadi dasar keputusan pengadaan komoditas (M3).
+                    Data neraca dihitung berdasarkan estimasi konsumsi standar gizi per kapita dan ketersediaan panen lokal yang dilaporkan melalui survei. Dokumen ini menjadi dasar keputusan pengadaan komoditas.
                 </p>
             </div>
             <div class="text-right">

@@ -17,7 +17,10 @@ Thumbs.db
 /storage/framework/views/*
 
 scratch_*.php
+scratch/
 fix_ledger.php
 *.zip
-elemen/
+rekaman_video/
+scripts/
+
 

@@ -35,7 +35,7 @@
                         <option value="">-- Pilih Transaksi Penjualan --</option>
                         @foreach ($sales as $s)
                             <option value="{{ $s->id_penjualan }}" @selected($sale && $sale->id_penjualan == $s->id_penjualan)>
-                                {{ $s->kode_penjualan }} — {{ $s->pihak?->nama ?? 'Pembeli Umum' }} ({{ $s->tanggal_transaksi?->format('d M Y') ?? '—' }}) — Rp {{ number_format((float) $s->total_bayar, 0, ',', '.') }}
+                                {{ $s->kode_penjualan }} — {{ $s->nama_pembeli ?: ($s->pihak?->nama ?? 'Pembeli Umum') }} ({{ $s->tanggal_transaksi?->format('d M Y') ?? '—' }}) — Rp {{ number_format((float) $s->total_bayar, 0, ',', '.') }}
                             </option>
                         @endforeach
                     </select>
@@ -46,7 +46,7 @@
             </div>
 
             @if ($sale)
-                <div class="mt-4 grid gap-3 border-t border-paper-200 pt-3 text-sm sm:grid-cols-4">
+                <div class="mt-4 grid gap-3 border-t border-paper-200 pt-3 text-sm sm:grid-cols-2 xl:grid-cols-6">
                     <div>
                         <span class="text-xs text-ink-600 uppercase font-medium">Kode</span>
                         <p class="font-semibold text-ink-900">{{ $sale->kode_penjualan }}</p>
@@ -57,11 +57,19 @@
                     </div>
                     <div>
                         <span class="text-xs text-ink-600 uppercase font-medium">Pembeli</span>
-                        <p class="font-semibold text-ink-900">{{ $sale->pihak?->nama ?? 'Pembeli Umum' }}</p>
+                        <p class="font-semibold text-ink-900">{{ $sale->nama_pembeli ?: ($sale->pihak?->nama ?? 'Pembeli Umum') }}</p>
                     </div>
                     <div>
-                        <span class="text-xs text-ink-600 uppercase font-medium">Total Belanja</span>
-                        <p class="font-semibold text-rose-700">Rp {{ number_format((float) $sale->total_bayar, 0, ',', '.') }}</p>
+                        <span class="text-xs text-ink-600 uppercase font-medium">Subtotal</span>
+                        <p class="font-semibold text-ink-900">Rp {{ number_format((float) $sale->total_bruto, 2, ',', '.') }}</p>
+                    </div>
+                    <div>
+                        <span class="text-xs text-ink-600 uppercase font-medium">Diskon</span>
+                        <p class="font-semibold text-ink-900">Rp {{ number_format((float) $sale->diskon, 2, ',', '.') }}</p>
+                    </div>
+                    <div>
+                        <span class="text-xs text-ink-600 uppercase font-medium">Total Bersih</span>
+                        <p class="font-semibold text-rose-700">Rp {{ number_format((float) $sale->total_bayar, 2, ',', '.') }}</p>
                     </div>
                 </div>
             @endif
@@ -91,7 +99,7 @@
             <div class="overflow-hidden rounded-sm border border-paper-300 bg-paper-50">
                 <div class="border-b border-paper-300 px-4 py-3">
                     <h2 class="font-semibold text-ink-900">3. Rincian Barang yang Diretur</h2>
-                    <p class="text-xs text-ink-600">Masukkan jumlah barang yang akan dikembalikan (maksimum sebesar sisa barang yang belum diretur).</p>
+                    <p class="text-xs text-ink-600">Masukkan jumlah barang yang akan dikembalikan. Nilai retur akan memakai harga bersih setelah diskon transaksi dialokasikan secara proporsional.</p>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-[650px] w-full text-sm">
@@ -156,4 +164,3 @@
         }
     </script>
 </x-layouts.app>
-

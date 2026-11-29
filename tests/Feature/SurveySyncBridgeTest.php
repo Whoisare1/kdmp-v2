@@ -13,7 +13,7 @@ use App\Models\Survei\Jawaban;
 use App\Models\Survei\ModulSurvei;
 use App\Models\Survei\Pertanyaan;
 use App\Models\Survei\SesiSurvei;
-use App\Models\Tenant\KoperasiDesa;
+use App\Models\Tenant\Entitas;
 use App\Models\Tenant\Wilayah;
 use App\Services\Perencanaan\KalkulasiKebutuhanService;
 use App\Services\Survei\SurveySyncService;
@@ -227,7 +227,10 @@ class SurveySyncBridgeTest extends TestCase
                 'sumber' => 'Survei Pola Pangan Harapan 2026',
                 'standar' => [
                     'balita' => ['laki_laki' => 1.5, 'perempuan' => 1.5], // Sum = 3.0 kg/orang/bulan
+                    'anak' => ['laki_laki' => 0.5, 'perempuan' => 0.5],
+                    'remaja' => ['laki_laki' => 0.5, 'perempuan' => 0.5],
                     'dewasa' => ['laki_laki' => 5.0, 'perempuan' => 5.0], // Sum = 10.0 kg/orang/bulan
+                    'lansia' => ['laki_laki' => 0.5, 'perempuan' => 0.5],
                 ],
             ],
             'sumber' => 'manual',
@@ -242,6 +245,12 @@ class SurveySyncBridgeTest extends TestCase
             ['id_wilayah' => $this->wilayahTest->id, 'tahun' => 2026, 'kelompok_umur' => 'dewasa'],
             ['jumlah_penduduk' => 200, 'id_sesi_survei' => $sesi->id]
         );
+        foreach (['anak', 'remaja', 'lansia'] as $kelompokUmur) {
+            DemografiDesa::updateOrCreate(
+                ['id_wilayah' => $this->wilayahTest->id, 'tahun' => 2026, 'kelompok_umur' => $kelompokUmur],
+                ['jumlah_penduduk' => 0, 'id_sesi_survei' => $sesi->id]
+            );
+        }
 
         $syncService = app(SurveySyncService::class);
         $syncService->syncSesi($sesi);
@@ -411,7 +420,39 @@ class SurveySyncBridgeTest extends TestCase
      */
     public function test_post_sinkron_survey_via_controller_berhasil(): void
     {
-        $user = Pengguna::where('email', 'manajer@kdmp-a.test')->first();
+        $entitasA = Entitas::where('id_wilayah', 1)->first() ?? Entitas::firstOrCreate(
+            ['kode_entitas' => 'KDMP-A'],
+            [
+                'nama_entitas' => 'Koperasi KDMP A Test',
+                'jenis_entitas' => 'koperasi',
+                'id_wilayah' => 1,
+                'tahun_buku_awal' => 2026,
+                'status' => 'APPROVED',
+                'is_active' => true,
+            ]
+        );
+        if ($entitasA->kode_entitas !== 'KDMP-A') {
+            $entitasA->update(['kode_entitas' => 'KDMP-A']);
+        }
+
+        $user = Pengguna::firstOrCreate(
+            ['email' => 'manajer@kdmp-a.test'],
+            [
+                'nama' => 'Manajer A Test',
+                'id_entitas' => $entitasA->id_entitas,
+                'password' => bcrypt('secret'),
+                'is_active' => true,
+            ]
+        );
+
+        $peranSurveyor = \App\Models\Peran::firstOrCreate(
+            ['kode' => 'surveyor'],
+            ['nama' => 'Surveyor']
+        );
+        $idPeran = $peranSurveyor->id_peran ?? $peranSurveyor->id;
+        if (! DB::table('pengguna_peran')->where('id_pengguna', $user->id)->where('id_peran', $idPeran)->exists()) {
+            DB::table('pengguna_peran')->insert(['id_pengguna' => $user->id, 'id_peran' => $idPeran]);
+        }
         $this->assertNotNull($user);
 
         // Buat sesi survei untuk Desa Mekar Jaya (Wilayah ID 1)
@@ -457,16 +498,43 @@ class SurveySyncBridgeTest extends TestCase
      */
     public function test_tenant_isolation_mencegah_sinkronisasi_lintas_koperasi(): void
     {
-        $koperasiA = KoperasiDesa::where('kode_koperasi', 'KDMP-A')->first();
-        $koperasiB = KoperasiDesa::where('kode_koperasi', 'KDMP-B')->first();
+        $entitasA = Entitas::where('id_wilayah', 1)->first() ?? Entitas::firstOrCreate(
+            ['kode_entitas' => 'KDMP-A'],
+            [
+                'nama_entitas' => 'Koperasi KDMP A Test',
+                'jenis_entitas' => 'koperasi',
+                'id_wilayah' => 1,
+                'tahun_buku_awal' => 2026,
+                'status' => 'APPROVED',
+                'is_active' => true,
+            ]
+        );
+        if ($entitasA->kode_entitas !== 'KDMP-A') {
+            $entitasA->update(['kode_entitas' => 'KDMP-A']);
+        }
 
-        $this->assertNotNull($koperasiA);
-        $this->assertNotNull($koperasiB);
+        $entitasB = Entitas::where('id_wilayah', 2)->first() ?? Entitas::firstOrCreate(
+            ['kode_entitas' => 'KDMP-B'],
+            [
+                'nama_entitas' => 'Koperasi KDMP B Test',
+                'jenis_entitas' => 'koperasi',
+                'id_wilayah' => 2,
+                'tahun_buku_awal' => 2026,
+                'status' => 'APPROVED',
+                'is_active' => true,
+            ]
+        );
+        if ($entitasB->kode_entitas !== 'KDMP-B') {
+            $entitasB->update(['kode_entitas' => 'KDMP-B']);
+        }
+
+        $this->assertNotNull($entitasA);
+        $this->assertNotNull($entitasB);
 
         // Buat sesi milik Wilayah Koperasi B
         $sesiB = SesiSurvei::create([
             'id_petugas' => $this->petugasTest->id,
-            'id_wilayah' => $koperasiB->id_wilayah,
+            'id_wilayah' => $entitasB->id_wilayah,
             'tahun' => 2026,
             'tanggal_survei' => '2026-08-25',
             'status' => 'disetujui',
@@ -487,8 +555,8 @@ class SurveySyncBridgeTest extends TestCase
             'sumber' => 'manual',
         ]);
 
-        // Pasang context koperasi aktif = Koperasi A
-        app()->instance('koperasi_aktif', $koperasiA->id_koperasi);
+        // Pasang context entitas aktif = Entitas A
+        app()->instance('entitas_aktif', $entitasA->id_entitas);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Akses ditolak: Sesi survei wilayah');
@@ -497,4 +565,3 @@ class SurveySyncBridgeTest extends TestCase
         $syncService->syncSesi($sesiB);
     }
 }
-

@@ -1,5 +1,5 @@
-<x-layouts.app :title="$title" eyebrow="Modul M2 — Detail Kalkulasi Kebutuhan">
-    {{-- Sub Navigasi M2 --}}
+<x-layouts.app :title="$title" eyebrow="Detail Kalkulasi Kebutuhan">
+    {{-- Navigasi kalkulasi --}}
     <x-perencanaan.nav-m2 active="kebutuhan" />
 
     @php
@@ -54,7 +54,7 @@
                 </div>
                 <h1 class="mt-1 font-display text-2xl font-bold text-ink-950">{{ $item->komoditas?->nama }}</h1>
                 <p class="text-xs text-ink-600">
-                    Periode Perencanaan: <strong>{{ $namaBulanList[$item->bulan] ?? 'Bulan ' . $item->bulan }} {{ $item->tahun }}</strong>
+                    Periode Perencanaan: <strong>{{ $item->bulan <= 6 ? 'Ganjil (Januari–Juni)' : 'Genap (Juli–Desember)' }} {{ $item->tahun }}</strong>
                     • Satuan Dasar: <span class="font-mono font-semibold">{{ $item->satuan }}</span>
                     • Durasi: <span class="font-mono">{{ $daysInMonth }} Hari Kalender</span>
                 </p>
@@ -127,7 +127,7 @@
                 <p class="mt-0.5 font-mono text-lg font-bold text-ink-900">
                     {{ number_format($totalJiwa, 0, ',', '.') }} <span class="text-xs font-normal text-ink-700">Jiwa</span>
                 </p>
-                <p class="text-[10px] text-ink-600">Basis data kependudukan M1</p>
+                <p class="text-[10px] text-ink-600">Basis data kependudukan survei</p>
             </div>
         </div>
     </div>
@@ -172,14 +172,14 @@
                         <th class="px-4 py-3 text-right font-medium">Standar Gizi Harian</th>
                         <th class="px-4 py-3 text-center font-medium">Hari / Periode</th>
                         <th class="px-4 py-3 text-center font-medium">Faktor Musiman</th>
-                        <th class="px-4 py-3 text-right font-medium">Kebutuhan Bulanan ({{ $item->satuan }})</th>
+                        <th class="px-4 py-3 text-right font-medium">Kebutuhan Periode ({{ $item->satuan }})</th>
                         <th class="px-4 py-3 font-medium">Status Standar &amp; Sumber</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach ($rincianKelompok as $rk)
                         @php
-                            $standarAda = $rk->id_standar !== null && (float) $rk->per_kapita_harian > 0;
+                            $standarAda = $rk->id_standar !== null && (float) $rk->per_kapita_harian >= 0;
                             $faktorHari = ($rk->standar && $rk->standar->satuan_periode === 'bulanan') ? 1 : $daysInMonth;
                         @endphp
                         <tr class="border-b border-paper-200 last:border-0 hover:bg-paper-100/70">
@@ -261,9 +261,9 @@
         <h3 class="font-display text-sm font-semibold text-ink-950">Penjelasan Logika Perhitungan &amp; Snapshot Idempoten</h3>
         <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs text-ink-700">
             <div class="rounded-sm border border-paper-200 bg-paper-100/50 p-3">
-                <span class="font-semibold text-ink-900 block">1. Sumber Data Demografi (M1)</span>
+                <span class="font-semibold text-ink-900 block">1. Sumber Data Demografi Survei</span>
                 <p class="mt-1 text-ink-600">
-                    Jumlah penduduk diambil dari entri demografi desa yang terhubung dengan survei M1 untuk tahun <strong>{{ $item->tahun }}</strong>. Pemutakhiran survei M1 akan otomatis tersinkronisasi saat kalkulasi dijalankan ulang.
+                    Jumlah penduduk diambil dari entri demografi desa yang terhubung dengan survei untuk tahun <strong>{{ $item->tahun }}</strong>. Pemutakhiran survei akan otomatis tersinkronisasi saat kalkulasi dijalankan ulang.
                 </p>
             </div>
             <div class="rounded-sm border border-paper-200 bg-paper-100/50 p-3">
@@ -287,7 +287,7 @@
             <div class="text-xs text-ink-700">
                 <p class="font-semibold text-ink-900">Jejak Audit Snapshot &amp; Integritas Data:</p>
                 <p class="mt-0.5 text-ink-600">
-                    Snapshot tersimpan permanen untuk menjaga konsistensi rencana pengadaan M3 dan rekam jejak akuntansi koperasi desa.
+                    Snapshot tersimpan permanen untuk menjaga konsistensi rencana pengadaan dan rekam jejak akuntansi koperasi desa.
                 </p>
                 <p class="mt-1 font-mono text-[11px] text-ink-600/80">
                     Snapshot dibuat: {{ $item->created_at ? $item->created_at->format('d F Y, H:i:s') : '—' }} WIB
@@ -298,14 +298,14 @@
 
             <div class="flex flex-wrap items-center gap-3">
                 @if ($hasilNeraca && $hasilNeraca->status_surplus_defisit === 'defisit')
-                    <a href="{{ route('perencanaan.permintaan-pengadaan.from-hasil', ['hasil' => $hasilNeraca->id_hasil]) }}"
-                       class="rounded-sm bg-merah-500 px-4 py-2 text-xs font-semibold text-paper-50 shadow-xs hover:bg-merah-600">
-                        + Buat Permintaan Pengadaan (M3)
+                    <a href="{{ route('perencanaan.rekomendasi-pengadaan.index') }}"
+                       class="rounded-sm border border-merah-300 px-4 py-2 text-xs font-semibold text-merah-700 hover:bg-merah-50">
+                        Lihat Rekomendasi Pengadaan
                     </a>
                 @elseif ($hasilNeraca && $hasilNeraca->status_surplus_defisit === 'surplus')
-                    <a href="{{ route('konsinyasi.marketplace.index') }}"
+                    <a href="{{ route('konsinyasi.pengiriman.create') }}"
                        class="rounded-sm bg-sawah-600 px-4 py-2 text-xs font-semibold text-paper-50 shadow-xs hover:bg-sawah-700">
-                        Peluang Distribusi / Konsinyasi (M7) &rarr;
+                        Buat Pengiriman Konsinyasi &rarr;
                     </a>
                 @endif
                 <a href="{{ route('perencanaan.neraca-komoditas.index', ['tahun' => $item->tahun, 'bulan' => $item->bulan, 'id_komoditas' => $item->id_komoditas]) }}"
@@ -345,28 +345,23 @@
                 </div>
 
                 <div>
-                    <label class="mb-1 block text-xs font-semibold text-ink-800">Bulan Perencanaan</label>
-                    <select name="bulan" required class="w-full rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-sm text-ink-900 focus:border-merah-400 focus:outline-none">
-                        @foreach ($namaBulanList as $num => $nama)
-                            <option value="{{ $num }}" {{ $item->bulan == $num ? 'selected' : '' }}>{{ $nama }} (Bulan {{ $num }})</option>
-                        @endforeach
+                    <label class="mb-1 block text-xs font-semibold text-ink-800">Periode Perencanaan</label>
+                    <select name="periode" required class="w-full rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-sm text-ink-900 focus:border-merah-400 focus:outline-none">
+                        <option value="ganjil" @selected($item->bulan <= 6)>Periode Ganjil (Januari–Juni)</option>
+                        <option value="genap" @selected($item->bulan > 6)>Periode Genap (Juli–Desember)</option>
                     </select>
                 </div>
 
                 <div>
                     <label class="mb-1 block text-xs font-semibold text-ink-800">Tampilkan Hasil Pada:</label>
-                    <div class="grid grid-cols-3 gap-2">
+                    <div class="grid grid-cols-2 gap-2">
                         <label class="flex items-center gap-1.5 rounded-sm border border-paper-300 bg-paper-100 p-2 text-xs cursor-pointer hover:border-merah-400">
-                            <input type="radio" name="redirect_to" value="kebutuhan" checked class="text-merah-500">
-                            <span class="font-medium text-ink-900">Kebutuhan</span>
-                        </label>
-                        <label class="flex items-center gap-1.5 rounded-sm border border-paper-300 bg-paper-100 p-2 text-xs cursor-pointer hover:border-merah-400">
-                            <input type="radio" name="redirect_to" value="dashboard" class="text-merah-500">
-                            <span class="font-medium text-ink-900">Dashboard</span>
-                        </label>
-                        <label class="flex items-center gap-1.5 rounded-sm border border-paper-300 bg-paper-100 p-2 text-xs cursor-pointer hover:border-merah-400">
-                            <input type="radio" name="redirect_to" value="neraca" class="text-merah-500">
+                            <input type="radio" name="redirect_to" value="neraca" checked class="text-merah-500">
                             <span class="font-medium text-ink-900">Neraca</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 rounded-sm border border-paper-300 bg-paper-100 p-2 text-xs cursor-pointer hover:border-merah-400">
+                            <input type="radio" name="redirect_to" value="kebutuhan" class="text-merah-500">
+                            <span class="font-medium text-ink-900">Kebutuhan</span>
                         </label>
                     </div>
                 </div>

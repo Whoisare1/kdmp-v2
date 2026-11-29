@@ -104,7 +104,7 @@ class JurnalService
         }
 
         // --- LANGKAH 5: Validasi periode masih OPEN ---
-        $tanggal = $payload['tanggal_jurnal'] ?? now()->toDateString();
+        $tanggal = \Carbon\Carbon::parse($payload['tanggal_jurnal'] ?? now())->toDateString();
         [$tahun, $bulan] = $this->parsePeriode($tanggal);
         $this->pastikanPeriodeTerbuka($tahun, $bulan, $entitasId);
 
@@ -164,7 +164,7 @@ class JurnalService
         }
 
         // Validasi periode
-        $tanggal = $header['tanggal_jurnal'];
+        $tanggal = \Carbon\Carbon::parse($header['tanggal_jurnal'] ?? now())->toDateString();
         [$tahun, $bulan] = $this->parsePeriode($tanggal);
         $this->pastikanPeriodeTerbuka($tahun, $bulan);
 
@@ -264,9 +264,9 @@ class JurnalService
         DB::transaction(fn () => $this->bangunBukuBesarInternal($tahun, $bulan), 3);
     }
 
-    private function bangunBukuBesarInternal(int $tahun, int $bulan): void
+    private function bangunBukuBesarInternal(int $tahun, int $bulan, ?int $entitasId = null): void
     {
-        $idEntitas = $this->getEntitasAktif();
+        $idEntitas = $this->getEntitasAktif($entitasId);
 
         // Hapus ringkasan periode ini Ã¢â‚¬â€ akan dibangun ulang dari nol
         DB::table('buku_besar_periode')
@@ -275,24 +275,52 @@ class JurnalService
             ->where('periode_bulan', $bulan)
             ->delete();
 
-        // Ambil saldo_akhir bulan lalu sebagai saldo_awal bulan ini
-        $bulanLalu       = $bulan === 1 ? 12 : $bulan - 1;
-        $tahunLalu       = $bulan === 1 ? $tahun - 1 : $tahun;
+        // Ambil saldo_akhir dari periode terakhir sebelum periode ini (< $bulan di tahun yang sama)
+        $subLatestPrior = DB::table('buku_besar_periode as b2')
+            ->select('b2.kode_anak', DB::raw('MAX(b2.periode_bulan) as max_bulan'))
+            ->where('b2.id_entitas', $idEntitas)
+            ->where('b2.periode_tahun', $tahun)
+            ->where('b2.periode_bulan', '<', $bulan)
+            ->groupBy('b2.kode_anak');
 
-        $saldoAwalBulanLalu = DB::table('buku_besar_periode')
-            ->where('id_entitas', $idEntitas)
-            ->where('periode_tahun', $tahunLalu)
-            ->where('periode_bulan', $bulanLalu)
+        $saldoAwalBulanLalu = DB::table('buku_besar_periode as bbp')
+            ->joinSub($subLatestPrior, 'prior', function ($join) {
+                $join->on('bbp.kode_anak', '=', 'prior.kode_anak')
+                     ->on('bbp.periode_bulan', '=', 'prior.max_bulan');
+            })
+            ->where('bbp.id_entitas', $idEntitas)
+            ->where('bbp.periode_tahun', $tahun)
             ->get()
-            ->keyBy('kode_anak');  // index by kode_anak untuk akses cepat
+            ->keyBy('kode_anak');
 
-        // Hitung mutasi bulan ini dari jurnal yang sudah POSTED
+        // Jika bulan 1 atau belum ada saldo di tahun ini, cari dari akhir tahun sebelumnya
+        if ($saldoAwalBulanLalu->isEmpty()) {
+            $priorTahun = $tahun - 1;
+            $subPriorYear = DB::table('buku_besar_periode as b2')
+                ->select('b2.kode_anak', DB::raw('MAX(b2.periode_bulan) as max_bulan'))
+                ->where('b2.id_entitas', $idEntitas)
+                ->where('b2.periode_tahun', $priorTahun)
+                ->groupBy('b2.kode_anak');
+
+            $saldoAwalBulanLalu = DB::table('buku_besar_periode as bbp')
+                ->joinSub($subPriorYear, 'prior', function ($join) {
+                    $join->on('bbp.kode_anak', '=', 'prior.kode_anak')
+                         ->on('bbp.periode_bulan', '=', 'prior.max_bulan');
+                })
+                ->where('bbp.id_entitas', $idEntitas)
+                ->where('bbp.periode_tahun', $priorTahun)
+                ->get()
+                ->keyBy('kode_anak');
+        }
+
+        // Hitung mutasi bulan ini dari jurnal yang POSTED dan REVERSED
+        // (Jurnal yang dibalik harus tetap dihitung karena jurnal pembaliknya juga dicatat sebagai POSTED)
         $mutasi = DB::table('jurnal_detail as jd')
             ->join('jurnal_header as jh', 'jh.id_jurnal', '=', 'jd.id_jurnal')
             ->where('jh.id_entitas', $idEntitas)
             ->where('jh.periode_tahun', $tahun)
             ->where('jh.periode_bulan', $bulan)
-            ->where('jh.status', 'POSTED')
+            ->whereIn('jh.status', ['POSTED', 'REVERSED'])
             ->selectRaw('jd.kode_anak, SUM(jd.debet) as mutasi_debet, SUM(jd.kredit) as mutasi_kredit')
             ->groupBy('jd.kode_anak')
             ->get();
@@ -498,10 +526,30 @@ class JurnalService
 
         // Nilai awal jika counter prefix ini belum ada: lanjutkan dari nomor
         // tertinggi yang sudah ada (data lama sebelum tabel counter dibuat).
-        $nomorAwal = (int) DB::table('jurnal_header')
+        $nomorLama = DB::table('jurnal_header')
             ->where('id_entitas', $entitasId)
             ->where('no_jurnal', 'like', $prefix . '%')
-            ->max(DB::raw('CAST(SUBSTRING(no_jurnal, ' . (strlen($prefix) + 1) . ') AS UNSIGNED)')) + 1;
+            ->pluck('no_jurnal')
+            ->map(fn (string $noJurnal) => (int) substr($noJurnal, strlen($prefix)))
+            ->max() ?? 0;
+        $nomorAwal = $nomorLama + 1;
+
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement(
+                'INSERT INTO penomoran_jurnal (id_entitas, prefix, nomor_terakhir)
+                 VALUES (?, ?, ?)
+                 ON CONFLICT (id_entitas, prefix) DO UPDATE
+                 SET nomor_terakhir = penomoran_jurnal.nomor_terakhir + 1',
+                [$entitasId, $prefix, $nomorAwal],
+            );
+
+            $nomor = (int) DB::table('penomoran_jurnal')
+                ->where('id_entitas', $entitasId)
+                ->where('prefix', $prefix)
+                ->value('nomor_terakhir');
+
+            return $prefix . sprintf('%04d', $nomor);
+        }
 
         DB::statement(
             'INSERT INTO penomoran_jurnal (id_entitas, prefix, nomor_terakhir)
@@ -558,7 +606,15 @@ class JurnalService
         try {
             return DB::transaction(function () use ($tahun, $bulan, $header, $baris, $entitasId) {
                 $noJurnal    = $this->generateNomorJurnal($tahun, $bulan, $entitasId);
-                $jsonPayload = $this->susunJsonPayload(['no_jurnal' => $noJurnal, ...$header], $baris);
+                $jsonPayload = $this->susunJsonPayload([
+                    'no_jurnal' => $noJurnal,
+                    'id_entitas' => $entitasId,
+                    ...$header,
+                ], $baris);
+
+                if (DB::getDriverName() === 'sqlite') {
+                    return $this->postingSqlite($jsonPayload);
+                }
 
                 // Pastikan string JSON dan variabel teks di stored procedure memakai
                 // collation yang sama dengan kolom kode akun jurnal.
@@ -635,6 +691,12 @@ class JurnalService
                 ]);
             }
 
+            $this->bangunBukuBesarInternal(
+                (int) $payload['periode_tahun'],
+                (int) $payload['periode_bulan'],
+                $idEntitas,
+            );
+
             return $header;
         });
     }
@@ -657,6 +719,5 @@ class JurnalService
         return null;
     }
 }
-
 
 

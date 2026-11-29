@@ -6,7 +6,7 @@
     </div>
 
     <div class="mb-5 flex items-center justify-between gap-4">
-        <form method="GET" class="flex items-center gap-2">
+        <form method="GET" class="flex flex-wrap items-center gap-2">
             <input
                 type="text"
                 name="q"
@@ -14,8 +14,15 @@
                 placeholder="Cari barang / jenis kejadian..."
                 class="w-72 rounded-sm border border-paper-300 bg-paper-50 px-3 py-2 text-sm placeholder:text-ink-600/40 focus:border-merah-400 focus:outline-none"
             >
+            <select name="bulan" class="rounded-sm border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-700">
+                <option value="">Semua bulan</option>
+                @foreach ([1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'] as $angkaBulan => $namaBulan)
+                    <option value="{{ $angkaBulan }}" @selected((string) ($filters['bulan'] ?? '') === (string) $angkaBulan)>{{ $namaBulan }}</option>
+                @endforeach
+            </select>
+            <input type="number" name="tahun" min="2000" max="2100" value="{{ $filters['tahun'] ?? '' }}" placeholder="Tahun" class="w-24 rounded-sm border border-paper-300 bg-paper-50 px-3 py-2 text-sm">
             <button class="rounded-sm border border-paper-300 px-3 py-2 text-sm text-ink-700 hover:border-merah-400">
-                Cari
+                Tampilkan
             </button>
         </form>
 
@@ -30,7 +37,7 @@
             <thead>
                 <tr class="border-b border-paper-300 bg-paper-200/60 font-mono text-[11px] uppercase tracking-wide text-ink-600/70">
                     <th class="px-4 py-3 font-medium">Tanggal</th>
-                    <th class="px-4 py-3 font-medium">Barang</th>
+                    <th class="px-4 py-3 font-medium">Barang / Batch</th>
                     <th class="px-4 py-3 font-medium">Qty</th>
                     <th class="px-4 py-3 font-medium">Jenis</th>
                     <th class="px-4 py-3 font-medium">Nilai</th>
@@ -41,7 +48,12 @@
                 @forelse ($items as $item)
                     <tr class="border-b border-paper-200 last:border-0 hover:bg-paper-100/70">
                         <td class="px-4 py-3 text-ink-800">{{ $item->tanggal?->format('d M Y') }}</td>
-                        <td class="px-4 py-3 text-ink-800">{{ $item->barang->nama_barang ?? '-' }}</td>
+                        <td class="px-4 py-3 text-ink-800">
+                            {{ $item->barang->nama_barang ?? '-' }}
+                            @if ($item->relationLoaded('batch') && $item->batch)
+                                <span class="mt-1 block text-xs text-ink-600/60">Batch {{ $item->batch->kode_batch }}</span>
+                            @endif
+                        </td>
                         <td class="px-4 py-3 text-ink-800">{{ $item->qty }}</td>
                         <td class="px-4 py-3 text-ink-800">{{ $item->jenis_kejadian }}</td>
                         <td class="px-4 py-3 text-ink-800">Rp {{ number_format((float) $item->nilai_kerugian, 2, ',', '.') }}</td>

@@ -126,17 +126,52 @@ class PembelianService
         string $jenisPembayaran,
         ?string $tglJatuhTempo = null,
         ?int $idKasBank = null,
+        string $sumberPembelian = 'warga_lokal',
+        float $diskon = 0,
     ): Pembelian {
+        if (! in_array($sumberPembelian, ['desa_lain', 'warga_lokal', 'pengambilan_konsinyasi'], true)) {
+            throw new \Exception('Sumber pembelian tidak valid.');
+        }
+
         if (!in_array($jenisPembayaran, ['tunai', 'transfer', 'kredit'], true)) {
             throw new \Exception('Jenis pembayaran pembelian tidak valid.');
         }
 
-        if ($jenisPembayaran === 'kredit' && !$tglJatuhTempo) {
-            throw new \Exception('Tanggal jatuh tempo wajib diisi untuk pembayaran kredit.');
+        if ($sumberPembelian === 'pengambilan_konsinyasi' && $jenisPembayaran !== 'kredit') {
+            throw new \Exception('Pengambilan konsinyasi dicatat sebagai hutang, tanpa pembayaran kas atau bank.');
+        }
+
+        if ($sumberPembelian === 'pengambilan_konsinyasi' && $idKasBank !== null) {
+            throw new \Exception('Pengambilan konsinyasi tidak menggunakan kas atau rekening bank.');
+        }
+
+        if ($jenisPembayaran === 'kredit'
+            && (! $tglJatuhTempo || \Carbon\Carbon::parse($tglJatuhTempo)->startOfDay()->lt(today()))) {
+            throw new \Exception('Tanggal jatuh tempo wajib diisi dan tidak boleh sebelum hari ini untuk pembayaran kredit.');
         }
 
         if (empty($items)) {
             throw new \Exception('Minimal satu item harus ditambahkan.');
+        }
+
+        if ($sumberPembelian === 'pengambilan_konsinyasi'
+            && collect($items)->contains(fn (array $item) => (float) ($item['total_harga'] ?? 0) <= 0)) {
+            throw new \Exception('Harga yang ditetapkan desa pengirim harus lebih besar dari nol.');
+        }
+
+        $totalBruto = 0;
+        foreach ($items as $item) {
+            $qty = (float) ($item['qty_dasar'] ?? 0);
+            if ($qty <= 0) {
+                throw new \Exception('Jumlah barang harus lebih besar dari nol.');
+            }
+
+            $totalBruto += round((float) ($item['total_harga'] ?? 0), 2);
+        }
+        $totalBruto = round($totalBruto, 2);
+        $diskon = round($diskon, 2);
+        if ($diskon < 0 || $diskon > $totalBruto) {
+            throw new \Exception('Diskon pembelian tidak boleh melebihi total harga barang.');
         }
 
         DB::beginTransaction();
@@ -147,18 +182,11 @@ class PembelianService
                 now()->toDateString(),
             );
 
-            $totalPembelian = 0;
-
-            foreach ($items as $item) {
-                $totalPembelian +=
-                    ($item['qty_dasar'] ?? 0)
-                    * ($item['harga_satuan'] ?? 0);
-            }
-
             $pembelian = Pembelian::create([
                 'id_entitas' => $idEntitas,
                 'kode_pembelian' => $kodePembelian,
                 'id_permintaan' => null,
+                'sumber_pembelian' => $sumberPembelian,
                 'id_pihak' => $idPihak,
                 'id_unit_usaha' => $idUnitUsaha,
                 'id_gudang' => $idGudang,
@@ -166,28 +194,31 @@ class PembelianService
                 'jenis_pembayaran' => $jenisPembayaran,
                 'id_kas_bank' => $idKasBank,
                 'tgl_jatuh_tempo' => $tglJatuhTempo,
-                'total_pembelian' => $totalPembelian,
+                'total_pembelian' => round($totalBruto - $diskon, 2),
+                'diskon' => $diskon,
                 'status' => 'draft',
                 'status_posting' => 'F',
                 'created_by' => auth()->id(),
             ]);
 
             foreach ($items as $item) {
-                $faktorKonversi = self::conversionFactor(
+                $faktorKonversi = self::kilogramConversionFactor(
                     (int) $item['id_barang'],
                     (int) $item['id_satuan'],
                 );
+                $qtyInput = (float) $item['qty_dasar'];
+                $totalHarga = round((float) $item['total_harga'], 2);
+                $hargaPerKg = round($totalHarga / $qtyInput, 2);
 
                 DetailPembelian::create([
                     'id_pembelian' => $pembelian->id_pembelian,
                     'id_barang' => $item['id_barang'],
                     'id_satuan_input' => $item['id_satuan'],
-                    'qty_input' => $item['qty_dasar'],
+                    'qty_input' => $qtyInput,
                     'faktor_konversi' => $faktorKonversi,
-                    'qty_dasar' => $item['qty_dasar'] * $faktorKonversi,
-                    'harga_satuan_input' => $item['harga_satuan'],
-                    'subtotal' =>
-                        $item['qty_dasar'] * $item['harga_satuan'],
+                    'qty_dasar' => $qtyInput * $faktorKonversi,
+                    'harga_satuan_input' => $hargaPerKg,
+                    'subtotal' => $totalHarga,
                 ]);
             }
 
@@ -200,20 +231,73 @@ class PembelianService
         }
     }
 
-    /** Approve a purchase and automatically post to journal and hutang (Option A). */
+    /** Approve a purchase without posting its accounting journal. */
     public static function approvePembelian(Pembelian $pembelian): Pembelian
     {
         if ($pembelian->status !== 'draft') {
             throw new \Exception('Hanya pembelian draft yang bisa disetujui.');
         }
 
-        DB::beginTransaction();
+        $pembelian->update(['status' => 'disetujui']);
 
-        try {
+        return $pembelian->fresh();
+    }
+
+    /** Submit and immediately post an approved purchase journal. */
+    public static function ajukanPostingAkuntansi(Pembelian $pembelian, ?int $userId): Pembelian
+    {
+        $submitted = DB::transaction(function () use ($pembelian, $userId) {
+            $pembelian = Pembelian::query()
+                ->whereKey($pembelian->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($pembelian->status !== 'disetujui') {
+                throw new \Exception('Hanya pembelian yang sudah disetujui yang dapat diajukan ke Akuntansi.');
+            }
+
+            if ($pembelian->id_jurnal) {
+                return $pembelian;
+            }
+
+            if (! $pembelian->diajukan_jurnal_pada) {
+                $pembelian->update([
+                    'diajukan_jurnal_pada' => now(),
+                    'diajukan_jurnal_oleh' => $userId,
+                ]);
+            }
+
+            return $pembelian->fresh();
+        });
+
+        return $submitted->id_jurnal ? $submitted : self::postPembelian($submitted);
+    }
+
+    /** Post an approved purchase to accounting as a separate action. */
+    public static function postPembelian(Pembelian $pembelian): Pembelian
+    {
+        return DB::transaction(function () use ($pembelian) {
+            $pembelian = Pembelian::query()
+                ->whereKey($pembelian->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($pembelian->status !== 'disetujui') {
+                throw new \Exception('Jurnal hanya dapat diposting untuk pembelian yang sudah disetujui.');
+            }
+
+            if (! $pembelian->diajukan_jurnal_pada) {
+                throw new \Exception('Pembelian ini belum diajukan ke Akuntansi.');
+            }
+
+            if ($pembelian->id_jurnal) {
+                return $pembelian;
+            }
+
             $pembelian->loadMissing(['unitUsaha', 'pihak']);
-
+            $isConsignmentIntake = $pembelian->sumber_pembelian === 'pengambilan_konsinyasi';
             $isPetani = $pembelian->pihak?->jenis_pihak === 'petani';
-            $transactionCode = match (true) {
+            $transactionCode = $isConsignmentIntake ? 'KPN' : match (true) {
                 $isPetani && $pembelian->jenis_pembayaran === 'tunai' => 'BPT',
                 $pembelian->jenis_pembayaran === 'tunai' => 'BTU',
                 $pembelian->jenis_pembayaran === 'transfer' => 'BTF',
@@ -221,47 +305,42 @@ class PembelianService
                 default => throw new \Exception('Jenis pembayaran pembelian tidak valid.'),
             };
 
-            $idKasBank = $pembelian->id_kas_bank
+            $idKasBank = $isConsignmentIntake ? null : ($pembelian->id_kas_bank
                 ?? DB::table('master_kas_bank')
                     ->where('id_entitas', $pembelian->id_entitas)
                     ->where('jenis', $pembelian->jenis_pembayaran === 'tunai' ? 'kas' : 'bank')
                     ->where('is_active', true)
                     ->value('id_kas_bank')
-                ?? DB::table('master_kas_bank')->where('is_active', true)->value('id_kas_bank');
+                ?? DB::table('master_kas_bank')->where('is_active', true)->value('id_kas_bank'));
 
-            $idJurnal = null;
-            $statusPosting = 'F';
+            if (! class_exists(JurnalService::class)) {
+                throw new \RuntimeException('Layanan jurnal tidak tersedia untuk mem-posting pembelian.');
+            }
 
-            try {
-                if (class_exists(JurnalService::class)) {
-                    $jurnal = app(JurnalService::class)->posting(
-                        $transactionCode,
-                        [
-                            'tanggal_jurnal' => $pembelian->tanggal_transaksi,
-                            'nomor_nota' => $pembelian->kode_pembelian,
-                            'total_pembelian' => (float) $pembelian->total_pembelian,
-                            'id_kas_bank' => $idKasBank,
-                            'kode_unit' => $pembelian->unitUsaha?->kode_unit_usaha,
-                            'id_pihak' => $pembelian->id_pihak,
-                        ],
-                        Pembelian::class,
-                        (int) $pembelian->id_pembelian,
-                        "Pembelian {$pembelian->kode_pembelian} (" . ($pembelian->pihak?->nama ?? 'Supplier') . ")",
-                        $pembelian->id_entitas,
-                    );
-                    $idJurnal = $jurnal?->id_jurnal;
-                    $statusPosting = $idJurnal ? 'T' : 'F';
-                }
-            } catch (\Throwable $e) {
-                $idJurnal = null;
-                $statusPosting = 'F';
+            $jurnal = app(JurnalService::class)->posting(
+                $transactionCode,
+                [
+                    'tanggal_jurnal' => \Carbon\Carbon::parse($pembelian->tanggal_transaksi)->toDateString(),
+                    'nomor_nota' => $pembelian->kode_pembelian,
+                    'total_pembelian' => (float) $pembelian->total_pembelian,
+                    'id_kas_bank' => $idKasBank,
+                    'kode_unit' => $pembelian->unitUsaha?->kode_unit_usaha,
+                    'id_pihak' => $pembelian->id_pihak,
+                ],
+                Pembelian::class,
+                (int) $pembelian->id_pembelian,
+                "Pembelian {$pembelian->kode_pembelian} (" . ($pembelian->pihak?->nama ?? 'Supplier') . ")",
+                $pembelian->id_entitas,
+            );
+
+            if (! $jurnal?->id_jurnal) {
+                throw new \RuntimeException('Jurnal pembelian tidak berhasil dibuat.');
             }
 
             $pembelian->update([
-                'status' => 'disetujui',
-                'status_posting' => $statusPosting,
-                'id_jurnal' => $idJurnal,
-                'id_kas_bank' => $idKasBank,
+                'status_posting' => 'T',
+                'id_jurnal' => $jurnal->id_jurnal,
+                'id_kas_bank' => $isConsignmentIntake ? null : $idKasBank,
             ]);
 
             if ($pembelian->jenis_pembayaran === 'kredit') {
@@ -270,7 +349,7 @@ class PembelianService
                     [
                         'id_entitas' => $pembelian->id_entitas,
                         'id_pihak' => $pembelian->id_pihak,
-                        'kode_akun' => '2111',
+                        'kode_akun' => $isConsignmentIntake ? '2117' : '2111',
                         'tanggal' => $pembelian->tanggal_transaksi,
                         'tgl_jatuh_tempo' => $pembelian->tgl_jatuh_tempo,
                         'nilai_awal' => $pembelian->total_pembelian,
@@ -280,13 +359,8 @@ class PembelianService
                 );
             }
 
-            DB::commit();
-
             return $pembelian->fresh();
-        } catch (\Exception $e) {
-            DB::rollBack();
-            throw $e;
-        }
+        });
     }
 
     public static function updatePurchase(Pembelian $pembelian, array $data): Pembelian
@@ -295,14 +369,26 @@ class PembelianService
             throw new \Exception('Hanya pembelian draft yang dapat diubah.');
         }
 
+        if ($pembelian->sumber_pembelian === 'pengambilan_konsinyasi'
+            && ($data['jenis_pembayaran'] !== 'kredit'
+                || ! empty($data['id_kas_bank'])
+                || collect($data['items'])->contains(fn (array $item) => (float) ($item['harga_satuan'] ?? 0) <= 0))) {
+            throw new \Exception('Pengambilan konsinyasi harus dicatat sebagai hutang tanpa kas/bank, dengan harga satuan dari desa pengirim.');
+        }
+
+        $totalBruto = 0;
+        foreach ($data['items'] as $item) {
+            $totalBruto += round((float) ($item['qty_dasar'] ?? 0) * (float) ($item['harga_satuan'] ?? 0), 2);
+        }
+        $totalBruto = round($totalBruto, 2);
+        $diskon = round((float) ($data['diskon'] ?? 0), 2);
+        if ($diskon < 0 || $diskon > $totalBruto) {
+            throw new \Exception('Diskon pembelian tidak boleh melebihi total harga barang.');
+        }
+
         DB::beginTransaction();
 
         try {
-            $totalPembelian = 0;
-            foreach ($data['items'] as $item) {
-                $totalPembelian += (float) ($item['qty_dasar'] ?? 0) * (float) ($item['harga_satuan'] ?? 0);
-            }
-
             $updateData = [
                 'id_pihak' => $data['id_pihak'],
                 'jenis_pembayaran' => $data['jenis_pembayaran'],
@@ -312,7 +398,8 @@ class PembelianService
                 'tgl_jatuh_tempo' => $data['jenis_pembayaran'] === 'kredit'
                     ? ($data['tgl_jatuh_tempo'] ?? null)
                     : null,
-                'total_pembelian' => $totalPembelian,
+                'total_pembelian' => round($totalBruto - $diskon, 2),
+                'diskon' => $diskon,
             ];
 
             if (!empty($data['id_unit_usaha'])) {
@@ -328,7 +415,7 @@ class PembelianService
             $pembelian->detail()->delete();
 
             foreach ($data['items'] as $item) {
-                $faktorKonversi = self::conversionFactor(
+                $faktorKonversi = self::kilogramConversionFactor(
                     (int) $item['id_barang'],
                     (int) $item['id_satuan'],
                 );
@@ -341,7 +428,7 @@ class PembelianService
                     'faktor_konversi' => $faktorKonversi,
                     'qty_dasar' => (float) $item['qty_dasar'] * $faktorKonversi,
                     'harga_satuan_input' => $item['harga_satuan'],
-                    'subtotal' => (float) $item['qty_dasar'] * (float) $item['harga_satuan'],
+                    'subtotal' => round((float) $item['qty_dasar'] * (float) $item['harga_satuan'], 2),
                 ]);
             }
 
@@ -406,10 +493,44 @@ class PembelianService
                 return 1.0;
             }
 
+            // Fallback multi-entitas: Jika kode satuan input sama dengan kode satuan dasar barang (misal sama-sama 'KG')
+            $kodeInput = DB::table('satuan')->where('id', $idSatuan)->value('kode_satuan');
+            $kodeDasar = DB::table('satuan')->where('id', $idSatuanDasar)->value('kode_satuan');
+            if ($kodeInput && $kodeDasar && strtoupper(trim($kodeInput)) === strtoupper(trim($kodeDasar))) {
+                return 1.0;
+            }
+
+            // Fallback pencocokan konversi berdasarkan kode satuan jika ID berbeda
+            if ($kodeInput) {
+                $factorByCode = DB::table('konversi_satuan as ks')
+                    ->join('satuan as s', 's.id', '=', 'ks.id_satuan')
+                    ->where('ks.id_barang', $idBarang)
+                    ->whereRaw('UPPER(s.kode_satuan) = ?', [strtoupper(trim($kodeInput))])
+                    ->value('ks.faktor_ke_dasar');
+
+                if ($factorByCode !== null && (float) $factorByCode > 0) {
+                    return (float) $factorByCode;
+                }
+            }
+
             throw new \Exception('Konversi satuan untuk barang dan satuan yang dipilih tidak ditemukan. Pilih satuan yang tersedia untuk barang tersebut.');
         }
 
         return (float) $factor;
+    }
+
+    private static function kilogramConversionFactor(int $idBarang, int $idSatuan): float
+    {
+        $isKilogram = DB::table('satuan')
+            ->where('id', $idSatuan)
+            ->whereRaw('UPPER(kode_satuan) = ?', ['KG'])
+            ->exists();
+
+        if (! $isKilogram) {
+            throw new \Exception('Satuan pembelian harus KG.');
+        }
+
+        return self::conversionFactor($idBarang, $idSatuan);
     }
 
     /**
@@ -427,6 +548,7 @@ class PembelianService
         array $items,
         string $jenisPenyelesaian,
         string $alasan,
+        ?int $idPenerimaan = null,
     ): ReturPembelian {
         if (!in_array($pembelian->status, [
             'disetujui',
@@ -457,6 +579,32 @@ class PembelianService
                 ->whereKey($pembelian->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            $idSatuanKg = DB::table('satuan')
+                ->where('id_entitas', $pembelian->id_entitas)
+                ->whereRaw('UPPER(kode_satuan) = ?', ['KG'])
+                ->value('id')
+                ?? DB::table('satuan')
+                    ->whereRaw('UPPER(kode_satuan) = ?', ['KG'])
+                    ->value('id');
+
+            if (! $idSatuanKg) {
+                throw new \Exception('Master satuan KG belum tersedia.');
+            }
+
+            $items = array_map(function (array $item) use ($idSatuanKg) {
+                $satuanId = isset($item['id_satuan']) && (int) $item['id_satuan'] > 0
+                    ? (int) $item['id_satuan']
+                    : (int) $idSatuanKg;
+
+                $factor = self::conversionFactor(
+                    (int) $item['id_barang'],
+                    $satuanId,
+                );
+                $item['qty_dasar'] = (float) $item['qty_dasar'] * $factor;
+
+                return $item;
+            }, $items);
 
             $returnedByBarang = $pembelian->returs
                 ->flatMap(fn ($retur) => $retur->detail)
@@ -523,6 +671,7 @@ class PembelianService
                 'id_entitas' => $pembelian->id_entitas,
                 'kode_retur' => $kodeRetur,
                 'id_pembelian' => $pembelian->id_pembelian,
+                'id_penerimaan' => $idPenerimaan,
                 'tgl_retur' => now()->toDateString(),
                 'jenis_penyelesaian' => $jenisPenyelesaian,
                 'total_nilai' => $totalNilai,
@@ -551,18 +700,76 @@ class PembelianService
         }
     }
 
+    /** Submit and immediately process a purchase return journal. */
+    public static function ajukanReturAkuntansi(ReturPembelian $retur, ?int $userId): ReturPembelian
+    {
+        $submitted = DB::transaction(function () use ($retur, $userId) {
+            $retur = ReturPembelian::query()
+                ->whereKey($retur->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $returSelesaiTanpaJurnal = $retur->status === 'selesai'
+                && ! $retur->id_jurnal
+                && $retur->status_posting !== 'T'
+                && $retur->jenis_penyelesaian !== 'ganti_barang';
+
+            if ($retur->status !== 'diajukan' && ! $returSelesaiTanpaJurnal) {
+                throw new \Exception('Hanya retur yang menunggu proses atau retur selesai tanpa jurnal yang dapat diajukan.');
+            }
+
+            if ($retur->id_jurnal) {
+                return $retur;
+            }
+
+            if (! $retur->diajukan_jurnal_pada) {
+                $retur->update([
+                    'diajukan_jurnal_pada' => now(),
+                    'diajukan_jurnal_oleh' => $userId,
+                ]);
+            }
+
+            return $retur->fresh();
+        });
+
+        return $submitted->id_jurnal ? $submitted : self::postReturPembelian($submitted);
+    }
+
     /** Mark a return complete and post relevant journals & hutang reduction (Option A). */
-    public static function approveRetur(
+    public static function postReturPembelian(
         ReturPembelian $retur,
         ?int $idKasBank = null,
     ): ReturPembelian {
-        if ($retur->status !== 'diajukan') {
-            throw new \Exception('Hanya retur yang diajukan yang dapat diproses.');
+        $returSelesaiTanpaJurnal = $retur->status === 'selesai'
+            && ! $retur->id_jurnal
+            && $retur->status_posting !== 'T'
+            && $retur->jenis_penyelesaian !== 'ganti_barang';
+
+        if ($retur->status !== 'diajukan' && ! $returSelesaiTanpaJurnal) {
+            throw new \Exception('Retur ini tidak menunggu proses Akuntansi.');
         }
 
         DB::beginTransaction();
 
         try {
+            $retur = ReturPembelian::query()
+                ->whereKey($retur->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $returSelesaiTanpaJurnal = $retur->status === 'selesai'
+                && ! $retur->id_jurnal
+                && $retur->status_posting !== 'T'
+                && $retur->jenis_penyelesaian !== 'ganti_barang';
+
+            if ($retur->status !== 'diajukan' && ! $returSelesaiTanpaJurnal) {
+                throw new \Exception('Retur ini tidak menunggu proses Akuntansi.');
+            }
+
+            if (! $retur->diajukan_jurnal_pada) {
+                throw new \Exception('Retur ini belum diajukan ke Akuntansi.');
+            }
+
             $retur->loadMissing(['pembelian.unitUsaha', 'pembelian.pihak']);
             $pembelian = $retur->pembelian;
 
@@ -570,16 +777,17 @@ class PembelianService
                 throw new \Exception('Pembelian untuk retur tidak ditemukan.');
             }
 
+            $isConsignmentIntake = $pembelian->sumber_pembelian === 'pengambilan_konsinyasi';
             $transactionCode = match ($retur->jenis_penyelesaian) {
                 'uang' => 'RBU',
-                'potong_hutang' => 'RBH',
+                'potong_hutang' => $isConsignmentIntake ? 'RBK' : 'RBH',
                 'ganti_barang' => null,
                 default => throw new \Exception('Jenis penyelesaian tidak dikenal.'),
             };
 
             $jurnal = null;
 
-            if ($retur->jenis_penyelesaian === 'ganti_barang') {
+            if (! $returSelesaiTanpaJurnal && $retur->jenis_penyelesaian === 'ganti_barang') {
                 foreach ($retur->detail as $detail) {
                     StokService::keluarBarang(
                         $pembelian->id_entitas,
@@ -633,7 +841,7 @@ class PembelianService
                 'id_jurnal' => $jurnal?->id_jurnal,
             ]);
 
-            if ($retur->jenis_penyelesaian === 'potong_hutang') {
+            if (! $returSelesaiTanpaJurnal && $retur->jenis_penyelesaian === 'potong_hutang') {
                 $hutang = Hutang::where('sumber_tipe', 'PEMBELIAN')
                     ->where('sumber_id', $pembelian->id_pembelian)
                     ->first();
@@ -727,5 +935,4 @@ class PembelianService
         );
     }
 }
-
 

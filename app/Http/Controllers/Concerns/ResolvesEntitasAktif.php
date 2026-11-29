@@ -21,7 +21,12 @@ trait ResolvesEntitasAktif
 
         $pilihan = request()->session()->get('entitas_aktif_pilihan');
 
-        return $pilihan !== null && $pilihan !== '' ? (int) $pilihan : null;
+        if ($pilihan !== null && $pilihan !== '') {
+            return (int) $pilihan;
+        }
+
+        return (int) (Entitas::where('status', 'APPROVED')->value('id_entitas')
+            ?? Entitas::value('id_entitas'));
     }
 
     protected function requireEntitasAktifId(): int
@@ -39,18 +44,6 @@ trait ResolvesEntitasAktif
     {
         $id = $this->entitasAktifId();
 
-        return $id ? Entitas::with('wilayah.parent.parent')->find($id) : null;
-    }
-
-    protected function desaAktif(): ?\App\Models\Tenant\Wilayah
-    {
-        $entitas = $this->entitasAktif();
-
-        if ($entitas && $entitas->wilayah) {
-            return $entitas->wilayah;
-        }
-
-        return \App\Models\Tenant\Wilayah::where('tingkat', 'desa')->with('parent.parent')->first();
+        return $id ? Entitas::find($id) : null;
     }
 }
-

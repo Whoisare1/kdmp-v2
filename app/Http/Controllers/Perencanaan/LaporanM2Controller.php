@@ -9,6 +9,7 @@ use App\Models\Perencanaan\DemografiDesa;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KebutuhanKomoditas;
 use App\Models\Tenant\Wilayah;
+use App\Support\Perencanaan\PeriodeKalkulasi;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -18,11 +19,33 @@ class LaporanM2Controller extends Controller
 
     public function index(Request $request): View
     {
-        $idWilayah = $this->wilayahAktifId();
+        $idWilayahAsal = $this->wilayahAktifId();
+        $daftarWilayah = Wilayah::where('tingkat', 'desa')->orderBy('nama')->get();
+        if (! $daftarWilayah->contains('id', $idWilayahAsal)) {
+            $wilayahAktif = Wilayah::find($idWilayahAsal);
+            if ($wilayahAktif) {
+                $daftarWilayah->prepend($wilayahAktif);
+            }
+        }
+
+        $idWilayah = $idWilayahAsal;
+        if ($request->filled('id_wilayah')) {
+            $idWilayahDiminta = (int) $request->query('id_wilayah');
+            abort_unless($daftarWilayah->contains('id', $idWilayahDiminta), 404);
+            $idWilayah = $idWilayahDiminta;
+        }
+
         $wilayah = Wilayah::find($idWilayah);
+        $isKomparasi = ($idWilayah !== $idWilayahAsal);
 
         $tahun = (int) $request->query('tahun', 2026);
-        $bulan = $request->filled('bulan') ? (int) $request->query('bulan') : null;
+        $bulanQuery = $request->query('bulan');
+        $validatedQuery = $request->validate([
+            'periode' => ['nullable', 'in:ganjil,genap'],
+        ]);
+        $periode = $validatedQuery['periode'] ?? 'ganjil';
+        $detailPeriode = PeriodeKalkulasi::detail($periode);
+        $bulan = $bulanQuery ? (int) $bulanQuery : null;
         $kategori = $request->query('kategori');
         $status = $request->query('status');
 
@@ -32,6 +55,8 @@ class LaporanM2Controller extends Controller
 
         if ($bulan !== null) {
             $query->where('bulan', $bulan);
+        } else {
+            $query->whereIn('bulan', $detailPeriode['bulan']);
         }
 
         if (!empty($kategori)) {
@@ -71,12 +96,26 @@ class LaporanM2Controller extends Controller
             ->distinct()
             ->pluck('kategori');
 
+        // Pengelompokan Defisit & Surplus per Sektor (Pertanian, Peternakan, Perkebunan, Perikanan, dll)
+        $daftarDefisitPerSektor = $items->where('status_surplus_defisit', 'defisit')
+            ->groupBy(fn ($item) => ucwords(str_replace('_', ' ', $item->komoditas?->kategori ?? 'Lainnya')));
+
+        $daftarSurplusPerSektor = $items->where('status_surplus_defisit', 'surplus')
+            ->groupBy(fn ($item) => ucwords(str_replace('_', ' ', $item->komoditas?->kategori ?? 'Lainnya')));
+
         return view('perencanaan.laporan.index', [
             'items' => $items,
+            'daftarDefisitPerSektor' => $daftarDefisitPerSektor,
+            'daftarSurplusPerSektor' => $daftarSurplusPerSektor,
             'satuanMap' => $satuanMap,
             'wilayah' => $wilayah,
+            'daftarWilayah' => $daftarWilayah,
+            'idWilayahAsal' => $idWilayahAsal,
+            'idWilayah' => $idWilayah,
+            'isKomparasi' => $isKomparasi,
             'tahun' => $tahun,
             'bulan' => $bulan,
+            'periode' => $periode,
             'kategori' => $kategori,
             'statusFilter' => $status,
             'daftarKategori' => $daftarKategori,

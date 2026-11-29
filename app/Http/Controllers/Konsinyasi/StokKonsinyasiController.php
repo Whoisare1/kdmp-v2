@@ -21,13 +21,14 @@ class StokKonsinyasiController extends ModuleCrudController
     {
         $query = StokKonsinyasi::query()
             ->diKoperasi()
-            ->with(['barang.satuanDasar', 'kiriman.koperasiPemilik', 'kiriman.gudangTujuan']);
+            ->with(['barang.satuanDasar', 'kiriman.koperasiPemilik', 'kiriman.pihakPemilik', 'kiriman.gudangTujuan']);
 
         if ($search = trim((string) $request->query('q', ''))) {
             $query->where(function ($builder) use ($search) {
                 $builder->whereHas('barang', fn ($barang) => $barang->where('nama_barang', 'like', "%{$search}%"))
                     ->orWhereHas('kiriman', fn ($kiriman) => $kiriman->where('kode_kiriman', 'like', "%{$search}%"))
-                    ->orWhereHas('kiriman.koperasiPemilik', fn ($pemilik) => $pemilik->where('nama_entitas', 'like', "%{$search}%"));
+                    ->orWhereHas('kiriman.koperasiPemilik', fn ($pemilik) => $pemilik->where('nama_entitas', 'like', "%{$search}%"))
+                    ->orWhereHas('kiriman.pihakPemilik', fn ($pemilik) => $pemilik->where('nama', 'like', "%{$search}%"));
             });
         }
 
@@ -43,13 +44,19 @@ class StokKonsinyasiController extends ModuleCrudController
 
     public function show(int|string $id): View
     {
+        $filters = request()->validate([
+            'bulan' => ['nullable', 'integer', 'between:1,12'],
+            'tahun' => ['nullable', 'integer', 'between:2000,2100'],
+        ]);
         $item = StokKonsinyasi::query()
             ->diKoperasi()
-            ->with(['barang.satuanDasar', 'kiriman.koperasiPemilik', 'kiriman.gudangTujuan'])
+            ->with(['barang.satuanDasar', 'kiriman.koperasiPemilik', 'kiriman.pihakPemilik', 'kiriman.gudangTujuan'])
             ->findOrFail($id);
 
         $mutasi = KartuKonsinyasi::query()
             ->where('id_stok_konsinyasi', $item->id_stok_konsinyasi)
+            ->when($filters['bulan'] ?? null, fn ($query, $bulan) => $query->whereMonth('tanggal', $bulan))
+            ->when($filters['tahun'] ?? null, fn ($query, $tahun) => $query->whereYear('tanggal', $tahun))
             ->orderByDesc('tanggal')
             ->orderByDesc('id_kartu_kons')
             ->get();
@@ -57,6 +64,7 @@ class StokKonsinyasiController extends ModuleCrudController
         return view('konsinyasi.stok.show', [
             'item' => $item,
             'mutasi' => $mutasi,
+            'filters' => $filters,
             'title' => 'Detail Stok Konsinyasi',
         ]);
     }

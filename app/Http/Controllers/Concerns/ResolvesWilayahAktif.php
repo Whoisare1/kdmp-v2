@@ -6,25 +6,43 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * entitas.id_wilayah unik (satu desa = satu koperasi) â€” dipakai modul
+ * entitas.id_wilayah unik (satu desa = satu koperasi) — dipakai modul
  * Perencanaan (Fase 7) untuk mengaitkan demografi/kebutuhan/neraca ke
- * wilayah desa milik pengguna yang login.
+ * wilayah desa milik pengguna yang login atau entitas aktif untuk Super Admin.
  */
 trait ResolvesWilayahAktif
 {
-    private function wilayahAktifId(): int
+    protected function entitasAktifId(): int
     {
-        $entitasId = auth()->user()->id_entitas
-            ?? throw new HttpException(403, 'Modul ini hanya untuk pengguna desa, bukan pengguna pusat.');
+        $user = auth()->user();
+        $entitasId = $user?->id_entitas
+            ?? session('entitas_aktif_pilihan')
+            ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null);
 
-        $idWilayah = DB::table('entitas')->where('id_entitas', $entitasId)->value('id_wilayah');
-
-        if (! $idWilayah) {
-            throw new HttpException(404, 'Koperasi ini belum terhubung ke wilayah.');
+        if (! $entitasId) {
+            throw new HttpException(403, 'Entitas aktif belum dipilih untuk akun ini.');
         }
 
-        return $idWilayah;
+        $entitasId = (int) $entitasId;
+        if (! DB::table('entitas')->where('id_entitas', $entitasId)->exists()) {
+            throw new HttpException(404, 'Entitas aktif tidak ditemukan.');
+        }
+
+        return $entitasId;
+    }
+
+    protected function wilayahAktifId(): int
+    {
+        $idWilayah = DB::table('entitas')
+            ->join('wilayah', 'wilayah.id', '=', 'entitas.id_wilayah')
+            ->where('entitas.id_entitas', $this->entitasAktifId())
+            ->where('wilayah.tingkat', 'desa')
+            ->value('wilayah.id');
+
+        if (! $idWilayah) {
+            throw new HttpException(404, 'Entitas aktif belum terhubung dengan wilayah desa.');
+        }
+
+        return (int) $idWilayah;
     }
 }
-
-
