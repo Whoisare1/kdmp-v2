@@ -154,7 +154,7 @@ class IdempotencyPengamanTransaksiTest extends TestCase
         DB::table('idempotency_keys')->insert([
             'kunci'       => 'token-lama-123',
             'method'      => 'POST',
-            'path'        => 'akuntansi/tutup-bulan',
+            'path'        => 'akuntansi/tutup-buku',
             'created_at'  => now()->subDays(5),
         ]);
 
@@ -162,7 +162,7 @@ class IdempotencyPengamanTransaksiTest extends TestCase
         DB::table('idempotency_keys')->insert([
             'kunci'       => 'token-baru-456',
             'method'      => 'POST',
-            'path'        => 'akuntansi/tutup-bulan',
+            'path'        => 'akuntansi/tutup-buku',
             'created_at'  => now(),
         ]);
 

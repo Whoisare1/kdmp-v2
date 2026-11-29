@@ -9,12 +9,14 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call([
-            CoaSeeder::class,
-            TransaksiTemplateSeeder::class,
             PeranSeeder::class,
             DataAwalSeeder::class,
             M2PerencanaanSeeder::class,
             KonsinyasiDemoSeeder::class,
         ]);
+        // Provisioning database akuntansi terpisah (6 tabel dosen + COA + setting_jurnal) per entitas
+        if (\Illuminate\Support\Facades\DB::getDriverName() !== 'sqlite') {
+            \App\Services\TenantAkuntansiService::provisionAllTenants();
+        }
     }
 }

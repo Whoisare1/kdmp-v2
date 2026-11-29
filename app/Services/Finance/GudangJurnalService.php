@@ -168,7 +168,7 @@ class GudangJurnalService
             return $this->tandaiGagal($item, 'PEMBELIAN_TIDAK_DITEMUKAN', 'Referensi pembelian (id_pembelian) tidak ditemukan pada antrean penerimaan.');
         }
 
-        $pembelian = Pembelian::withoutGlobalScopes()->with('jurnal')->find($idPembelian);
+        $pembelian = Pembelian::withoutGlobalScopes()->find($idPembelian);
         if (! $pembelian) {
             return $this->tandaiGagal($item, 'PEMBELIAN_TIDAK_DITEMUKAN', "Pembelian #{$idPembelian} tidak ditemukan.");
         }
@@ -177,7 +177,11 @@ class GudangJurnalService
             return $this->tandaiGagal($item, 'JURNAL_BELI_BELUM_ADA', "Pembelian #{$pembelian->kode_pembelian} belum memiliki jurnal akuntansi. Setujui pembelian terlebih dahulu.");
         }
 
-        $noJurnal = $pembelian->jurnal?->no_jurnal ?? ('JRN-REF-' . $pembelian->id_jurnal);
+        \App\Services\TenantAkuntansiService::switchToTenant((int) $item->id_entitas);
+        $notaJurnal = DB::connection('akuntansi')->table('jurnal')
+            ->where('id_jurnal', $pembelian->id_jurnal)
+            ->value('nota');
+        $noJurnal = $notaJurnal ?? ('JRN-REF-' . $pembelian->id_jurnal);
 
         return $this->tautkanKeJurnal(
             $item,
@@ -190,32 +194,27 @@ class GudangJurnalService
 
     protected function prosesPenerimaanSaldoAwal(AntreanJurnalGudang $item, array $stockItems): bool
     {
-        $jurnalSaldoAwal = JurnalHeader::withoutGlobalScopes()
-            ->where('id_entitas', $item->id_entitas)
-            ->where('jenis_jurnal', 'SALDO_AWAL')
-            ->where('status', 'POSTED')
-            ->whereNotExists(function ($q) {
-                $q->select(DB::raw(1))
-                    ->from('jurnal_header as rev')
-                    ->whereColumn('rev.id_jurnal_asal', 'jurnal_header.id_jurnal');
-            })
-            ->orderByRaw('CASE WHEN periode_tahun = ? THEN 0 ELSE 1 END', [$item->tanggal->year])
-            ->latest('id_jurnal')
+        \App\Services\TenantAkuntansiService::switchToTenant((int) $item->id_entitas);
+        $jurnalSaldoAwal = DB::connection('akuntansi')->table('jurnal')
+            ->where('sumber', 'SA')
+            ->where('status_posting', 1)
+            ->orderByRaw('CASE WHEN YEAR(tanggal_transaksi) = ? THEN 0 ELSE 1 END', [$item->tanggal->year])
+            ->orderByDesc('id_jurnal')
             ->first();
 
         if (! $jurnalSaldoAwal) {
             return $this->tandaiGagal(
                 $item,
                 'SALDO_AWAL_BELUM_ADA',
-                'Jurnal Saldo Awal (JOP) belum dibuat di menu Akuntansi -> Saldo Awal.'
+                'Jurnal Saldo Awal (SA) belum dibuat di menu Akuntansi -> Saldo Awal.'
             );
         }
 
         return $this->tautkanKeJurnal(
             $item,
             (int) $jurnalSaldoAwal->id_jurnal,
-            $jurnalSaldoAwal->no_jurnal,
-            'Ditautkan ke Jurnal Saldo Awal ' . $jurnalSaldoAwal->no_jurnal,
+            $jurnalSaldoAwal->nota,
+            'Ditautkan ke Jurnal Saldo Awal ' . $jurnalSaldoAwal->nota,
             $stockItems,
         );
     }

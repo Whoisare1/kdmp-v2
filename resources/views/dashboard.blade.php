@@ -316,7 +316,7 @@
                         </span>
                     </div>
                     <h3 class="font-display text-base sm:text-lg font-bold text-ink-950">
-                        Alur Operasional End-to-End: Inisialisasi Master &amp; Saldo Awal hingga Tutup Bulan / Tahun (SHU)
+                        Alur Operasional End-to-End: Inisialisasi Master &amp; Saldo Awal hingga Tutup Buku &amp; Laporan Keuangan
                     </h3>
                     <p class="text-xs text-ink-700">
                         Ikuti Tahap 1 sampai Tahap 9 secara berurutan agar data stok Moving Average, outbox jurnal gudang, dan laporan keuangan terkonsolidasi 100% sesuai panduan.
@@ -480,7 +480,7 @@
                                         </div>
                                         <p class="text-xs {{ $pOutbox > 0 ? 'text-amber-900' : 'text-emerald-900' }} leading-relaxed">
                                             @if($pOutbox > 0)
-                                                Terdapat <strong>{{ $pOutbox }} antrean jurnal gudang</strong> (MENUNGGU / GAGAL) yang perlu diposting ke Buku Besar sebelum menjalankan Tutup Bulan pada Tahap 9. Klik tombol di kanan atau jalankan <code class="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">php artisan jurnal:proses-gudang</code>.
+                                                Terdapat <strong>{{ $pOutbox }} antrean jurnal gudang</strong> (MENUNGGU / GAGAL) yang perlu diposting ke Buku Besar sebelum menjalankan Tutup Buku pada Tahap 9. Klik tombol di kanan atau jalankan <code class="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">php artisan jurnal:proses-gudang</code>.
                                             @else
                                                 Seluruh antrean outbox jurnal gudang saat ini telah diproses bersih (0 antrean menunggu). Anda juga dapat memicu pengecekan manual di bawah kapan saja.
                                             @endif

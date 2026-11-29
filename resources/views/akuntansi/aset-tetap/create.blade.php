@@ -1,19 +1,22 @@
-<x-layouts.app title="Tambah Aset Tetap" eyebrow="Akuntansi">
+<x-layouts.akuntansi title="Tambah Aset Tetap">
 
-    <div class="mb-5">
-        <a href="{{ route('akuntansi.aset-tetap.index') }}" class="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800 transition">
-            ← Kembali ke Daftar Aset
-        </a>
-    </div>
-
-    <div class="mb-5">
-        <h1 class="font-display text-xl font-semibold text-ink-900">Tambah Aset Tetap</h1>
-        <p class="mt-1 text-sm text-ink-600">Pendaftaran aset tetap baru untuk entitas ini.</p>
-    </div>
+    {{-- ===== Header Banner Gelap ===== --}}
+    <x-ui.page-banner
+        title="Tambah Aset Tetap"
+        eyebrow="Akuntansi · Manajemen Aset"
+        subtitle="Pendaftaran aset tetap baru beserta pemetaan akun aset, akumulasi penyusutan, dan biaya penyusutan."
+    >
+        <x-slot:actions>
+            <a href="{{ route('akuntansi.aset-tetap.index') }}"
+               class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
+                <span>&larr; Kembali ke Daftar Aset</span>
+            </a>
+        </x-slot:actions>
+    </x-ui.page-banner>
 
     @if($errors->any())
-        <div class="mb-5 rounded border border-merah-300 bg-merah-50 px-4 py-3 text-sm text-merah-800">
-            <ul class="list-inside list-disc">
+        <div class="mb-5 rounded-xl border border-merah-400 border-l-4 border-l-merah-500 bg-merah-50 px-4 py-3 text-sm text-merah-600">
+            <ul class="list-inside list-disc space-y-1">
                 @foreach($errors->all() as $err)
                     <li>{{ $err }}</li>
                 @endforeach
@@ -21,120 +24,119 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('akuntansi.aset-tetap.store') }}" class="rounded border border-paper-200 bg-white p-6 shadow-sm">
+    <form method="POST" action="{{ route('akuntansi.aset-tetap.store') }}">
         @csrf
         @idempotency
 
-        <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
-            
-            {{-- Informasi Fisik Aset --}}
-            <div class="space-y-4">
-                <h2 class="text-sm font-bold text-ink-900 border-b border-paper-200 pb-2">Informasi Fisik</h2>
-                
-                <div>
-                    <label class="block text-xs font-medium text-ink-700 mb-1">Kode Aset</label>
-                    <input type="text" name="kode_aset" value="{{ old('kode_aset') }}" required
-                           class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
+        <div class="rounded-xl border border-paper-300 bg-white p-5 shadow-xs sm:p-6">
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+
+                {{-- Informasi Fisik Aset --}}
+                <div class="space-y-4">
+                    <x-ui.section-header title="Informasi Fisik" subtitle="Identitas dasar dan pengelompokan aset" />
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Kode Aset <span class="text-merah-500">*</span></label>
+                        <input type="text" name="kode_aset" value="{{ old('kode_aset') }}" required
+                               class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 font-mono text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Nama Aset <span class="text-merah-500">*</span></label>
+                        <input type="text" name="nama_aset" value="{{ old('nama_aset') }}" required
+                               class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Kategori / Kelompok <span class="text-merah-500">*</span></label>
+                        @php $katVal = strtolower((string) old('kategori', 'peralatan')); @endphp
+                        <select name="kategori" id="kategori_aset" required
+                                class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                            @foreach($kategoriList as $kode => $label)
+                                <option value="{{ $kode }}" @selected($katVal === $kode)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-medium text-ink-700 mb-1">Nama Aset</label>
-                    <input type="text" name="nama_aset" value="{{ old('nama_aset') }}" required
-                           class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
+                {{-- Informasi Nilai & Akuntansi --}}
+                <div class="space-y-4">
+                    <x-ui.section-header title="Informasi Nilai & Akuntansi" subtitle="Nilai perolehan, umur ekonomis, dan pemetaan COA" />
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Tanggal Perolehan <span class="text-merah-500">*</span></label>
+                            <input type="date" name="tgl_perolehan" value="{{ old('tgl_perolehan', date('Y-m-d')) }}" required
+                                   class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Umur Ekonomis (Bulan)</label>
+                            <input type="number" name="umur_bulan" id="umur_bulan" value="{{ old('umur_bulan', 48) }}" min="0"
+                                   class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-right font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                            <p id="tanah_hint" class="mt-1 hidden text-sm text-ink-700">Tanah tidak disusutkan (umur bulan = 0).</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Nilai Perolehan (Rp) <span class="text-merah-500">*</span></label>
+                            <input type="number" name="nilai_perolehan" value="{{ old('nilai_perolehan', 0) }}" required min="0" step="1"
+                                   class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-right font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Nilai Residu (Rp) <span class="text-merah-500">*</span></label>
+                            <input type="number" name="nilai_residu" value="{{ old('nilai_residu', 0) }}" required min="0" step="1"
+                                   class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-right font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Akun Buku Besar (Aset Tetap) <span class="text-merah-500">*</span></label>
+                        <select name="kode_akun_aset" required class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                            <option value="">-- Pilih Akun Aset --</option>
+                            @foreach($akunAset as $akun)
+                                <option value="{{ $akun->kode_anak }}" @selected(old('kode_akun_aset') == $akun->kode_anak)>
+                                    {{ $akun->kode_anak }} - {{ $akun->nama_rekening }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div id="wrap_akun_akum">
+                        <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Akun Akumulasi Penyusutan</label>
+                        <select name="kode_akun_akum" id="kode_akun_akum" class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                            <option value="">-- Pilih Akun Akumulasi (Kosongkan untuk Tanah) --</option>
+                            @foreach($akunAkum as $akun)
+                                <option value="{{ $akun->kode_anak }}" @selected(old('kode_akun_akum') == $akun->kode_anak)>
+                                    {{ $akun->kode_anak }} - {{ $akun->nama_rekening }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div id="wrap_akun_biaya">
+                        <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Akun Biaya Penyusutan</label>
+                        <select name="kode_akun_biaya" id="kode_akun_biaya" class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                            <option value="">-- Pilih Akun Biaya (Kosongkan untuk Tanah) --</option>
+                            @foreach($akunBiaya as $akun)
+                                <option value="{{ $akun->kode_anak }}" @selected(old('kode_akun_biaya') == $akun->kode_anak)>
+                                    {{ $akun->kode_anak }} - {{ $akun->nama_rekening }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-medium text-ink-700 mb-1">Kategori / Kelompok</label>
-                    @php $katVal = strtolower((string) old('kategori', 'peralatan')); @endphp
-                    <select name="kategori" id="kategori_aset" required
-                            class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                        @foreach($kategoriList as $kode => $label)
-                            <option value="{{ $kode }}" @selected($katVal === $kode)>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </div>
             </div>
-
-            {{-- Informasi Nilai & Akuntansi --}}
-            <div class="space-y-4">
-                <h2 class="text-sm font-bold text-ink-900 border-b border-paper-200 pb-2">Informasi Nilai & Akuntansi</h2>
-                
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-xs font-medium text-ink-700 mb-1">Tanggal Perolehan</label>
-                        <input type="date" name="tgl_perolehan" value="{{ old('tgl_perolehan', date('Y-m-d')) }}" required
-                               class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-ink-700 mb-1">Umur Ekonomis (Bulan)</label>
-                        <input type="number" name="umur_bulan" id="umur_bulan" value="{{ old('umur_bulan', 48) }}" min="0"
-                               class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                        <p id="tanah_hint" class="hidden mt-1 text-[11px] text-ink-500">Tanah tidak disusutkan (umur bulan = 0).</p>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-xs font-medium text-ink-700 mb-1">Nilai Perolehan (Rp)</label>
-                        <input type="number" name="nilai_perolehan" value="{{ old('nilai_perolehan', 0) }}" required min="0" step="1"
-                               class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400 font-mono">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-medium text-ink-700 mb-1">Nilai Residu (Sisa) (Rp)</label>
-                        <input type="number" name="nilai_residu" value="{{ old('nilai_residu', 0) }}" required min="0" step="1"
-                               class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400 font-mono">
-                    </div>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-medium text-ink-700 mb-1">Akun Buku Besar (Aset Tetap)</label>
-                    <select name="kode_akun_aset" required class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                        <option value="">-- Pilih Akun Aset --</option>
-                        @foreach($akunAset as $akun)
-                            <option value="{{ $akun->kode_anak }}" @selected(old('kode_akun_aset') == $akun->kode_anak)>
-                                {{ $akun->kode_anak }} - {{ $akun->nama_rekening }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div id="wrap_akun_akum">
-                    <label class="block text-xs font-medium text-ink-700 mb-1">Akun Akumulasi Penyusutan</label>
-                    <select name="kode_akun_akum" id="kode_akun_akum" class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                        <option value="">-- Pilih Akun Akumulasi (Kosongkan untuk Tanah) --</option>
-                        @foreach($akunAkum as $akun)
-                            <option value="{{ $akun->kode_anak }}" @selected(old('kode_akun_akum') == $akun->kode_anak)>
-                                {{ $akun->kode_anak }} - {{ $akun->nama_rekening }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div id="wrap_akun_biaya">
-                    <label class="block text-xs font-medium text-ink-700 mb-1">Akun Biaya Penyusutan</label>
-                    <select name="kode_akun_biaya" id="kode_akun_biaya" class="w-full rounded border border-paper-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                        <option value="">-- Pilih Akun Biaya (Kosongkan untuk Tanah) --</option>
-                        @foreach($akunBiaya as $akun)
-                            <option value="{{ $akun->kode_anak }}" @selected(old('kode_akun_biaya') == $akun->kode_anak)>
-                                {{ $akun->kode_anak }} - {{ $akun->nama_rekening }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-
         </div>
 
-        <div class="mt-8 flex justify-end gap-3 border-t border-paper-200 pt-4">
-            <a href="{{ route('akuntansi.aset-tetap.index') }}" class="rounded px-4 py-2 text-sm font-medium text-ink-600 hover:bg-paper-100 transition">
-                Batal
-            </a>
-            <button type="submit" class="rounded bg-merah-500 px-6 py-2 text-sm font-medium text-white hover:bg-merah-600 transition shadow">
-                Simpan Aset Baru
-            </button>
-        </div>
+        <x-ui.form-footer
+            submitLabel="Simpan Aset Baru"
+            :cancelUrl="route('akuntansi.aset-tetap.index')"
+            cancelLabel="Batal"
+        />
     </form>
 
     @include('akuntansi.aset-tetap._kategori-script')
 
-</x-layouts.app>
+</x-layouts.akuntansi>

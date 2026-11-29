@@ -14,7 +14,7 @@
         [
             'title' => 'Master Data',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
-            'match' => 'master.*',
+            'match' => 'master.entitas.*,master.pengguna.*,master.komoditas.*,master.satuan.*,master.barang.*,master.pihak.*,master.gudang.*',
             'roles' => ['manajer'],
             'items' => [
                 ['label' => 'Entitas', 'route' => 'master.entitas.index', 'match' => 'master.entitas.*', 'super_admin_only' => true],
@@ -24,9 +24,6 @@
                 ['label' => 'Barang', 'route' => 'master.barang.index', 'match' => 'master.barang.index,master.barang.create,master.barang.edit,master.barang.show'],
                 ['label' => 'Pihak/Mitra', 'route' => 'master.pihak.index', 'match' => 'master.pihak.*'],
                 ['label' => 'Gudang', 'route' => 'master.gudang.index', 'match' => 'master.gudang.*'],
-                ['label' => 'Kas & Bank', 'route' => 'master.kas-bank.index', 'match' => 'master.kas-bank.*'],
-                ['label' => 'Periode Akuntansi', 'route' => 'master.periode.index', 'match' => 'master.periode.*'],
-                ['label' => 'Chart of Accounts', 'route' => 'master.coa.index', 'match' => 'master.coa.*'],
             ]
         ],
         [
@@ -99,30 +96,31 @@
         [
             'title' => 'Buku Keuangan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5z" /></svg>',
-            'match' => 'keuangan.*',
-            'roles' => ['akuntan', 'kasir', 'manajer'],
+            'match' => 'keuangan.piutang.*,keuangan.hutang.*,keuangan.pelunasan.*',
+            'roles' => ['akuntan', 'manajer'],
             'items' => [
                 ['label' => 'Piutang', 'route' => 'keuangan.piutang.index', 'match' => 'keuangan.piutang.*', 'roles' => ['akuntan', 'manajer']],
                 ['label' => 'Hutang', 'route' => 'keuangan.hutang.index', 'match' => 'keuangan.hutang.*', 'roles' => ['akuntan', 'manajer']],
                 ['label' => 'Pelunasan', 'route' => 'keuangan.pelunasan.index', 'match' => 'keuangan.pelunasan.*', 'roles' => ['akuntan', 'manajer']],
-                ['label' => 'Kas & Transaksi', 'route' => 'keuangan.kas-transaksi.index', 'match' => 'keuangan.kas-transaksi.*', 'roles' => ['akuntan', 'kasir', 'manajer']],
             ]
         ],
         [
             'title' => 'Akuntansi & Laporan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>',
-            'match' => 'akuntansi.*',
+            'match' => 'akuntansi.*,keuangan.kas-transaksi.*,master.coa.*',
             'roles' => ['akuntan', 'manajer'],
             'items' => [
+                ['label' => 'Dashboard Akuntansi', 'route' => 'akuntansi.dashboard', 'match' => 'akuntansi.dashboard'],
                 ['label' => 'Saldo Awal', 'route' => 'akuntansi.saldo-awal.index', 'match' => 'akuntansi.saldo-awal.*'],
-                ['label' => 'Jurnal', 'route' => 'akuntansi.jurnal.index', 'match' => 'akuntansi.jurnal.*'],
-                ['label' => 'Aset Tetap', 'route' => 'akuntansi.aset-tetap.index', 'match' => 'akuntansi.aset-tetap.*'],
-                ['label' => 'Tutup Bulan', 'route' => 'akuntansi.tutup-bulan.index', 'match' => 'akuntansi.tutup-bulan.*'],
-                ['label' => 'Tutup Tahun', 'route' => 'akuntansi.tutup-tahun.index', 'match' => 'akuntansi.tutup-tahun.*'],
-                ['label' => 'Neraca Saldo', 'route' => 'akuntansi.laporan.neraca-saldo', 'match' => 'akuntansi.laporan.neraca-saldo'],
+                ['label' => 'Transaksi Harian', 'route' => 'keuangan.kas-transaksi.index', 'match' => 'keuangan.kas-transaksi.*'],
+                ['label' => 'Jurnal Umum', 'route' => 'akuntansi.jurnal.index', 'match' => 'akuntansi.jurnal.*'],
                 ['label' => 'Buku Besar', 'route' => 'akuntansi.laporan.buku-besar', 'match' => 'akuntansi.laporan.buku-besar'],
                 ['label' => 'Neraca', 'route' => 'akuntansi.laporan.neraca', 'match' => 'akuntansi.laporan.neraca'],
                 ['label' => 'Laba Rugi', 'route' => 'akuntansi.laporan.laba-rugi', 'match' => 'akuntansi.laporan.laba-rugi'],
+                ['label' => 'Arus Kas', 'route' => 'akuntansi.laporan.arus-kas', 'match' => 'akuntansi.laporan.arus-kas'],
+                ['label' => 'Aset Tetap', 'route' => 'akuntansi.aset-tetap.index', 'match' => 'akuntansi.aset-tetap.*'],
+                ['label' => 'Tutup Buku', 'route' => 'akuntansi.tutup-buku.index', 'match' => 'akuntansi.tutup-buku.*'],
+                ['label' => 'Chart of Accounts', 'route' => 'master.coa.index', 'match' => 'master.coa.*'],
             ]
         ]
     ];
@@ -133,14 +131,14 @@
     {{-- Logo --}}
     <a href="{{ route('dashboard') }}" class="flex items-center gap-3 border-b border-ink-800 px-6 py-5 hover:bg-ink-900 transition-colors">
         <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-padi-500 font-display text-lg font-bold text-ink-950 shadow-sm">
-            N
+            K
         </span>
         <div class="leading-tight">
             <p class="font-display text-base font-semibold tracking-tight text-white">
-                Ngobar
+                KDMP
             </p>
             <p class="text-[10px] text-paper-400 uppercase tracking-widest mt-0.5">
-                Barter & Pemetaan
+                Koperasi Desa Merah Putih
             </p>
         </div>
     </a>

@@ -81,34 +81,48 @@ class JurnalService
         // --- LANGKAH 1: Ambil template dari database ---
         // MasterDetailTransaksi tidak pakai BelongsToEntitas karena tabel
         // ini global (tidak per-koperasi) Ã¢â‚¬â€ semua desa pakai template sama.
-        $template = MasterDetailTransaksi::where('kode_transaksi', $kodeTransaksi)
-            ->orderBy('urutan')
+        $entitasAktif = $this->getEntitasAktif($entitasId);
+        if ($entitasAktif === null) {
+            throw new \RuntimeException('Entitas aktif belum dipilih. Pilih entitas sebelum memposting jurnal.');
+        }
+
+        \App\Services\TenantAkuntansiService::switchToTenant($entitasAktif);
+
+        // --- LANGKAH 1: Ambil aturan dari setting_jurnal di database tenant ---
+        $rules = DB::connection('akuntansi')->table('setting_jurnal')
+            ->where('jenis_trx', $kodeTransaksi)
+            ->orderBy('urut')
             ->get();
 
-        if ($template->isEmpty()) {
+        if ($rules->isEmpty()) {
             throw new \InvalidArgumentException(
-                "Kode transaksi [{$kodeTransaksi}] tidak ditemukan di master_detail_transaksi."
+                "Jenis transaksi [{$kodeTransaksi}] tidak ditemukan di setting_jurnal."
             );
         }
 
-        // --- LANGKAH 2 & 3: Resolve akun dinamis + hitung nilai ---
-        $baris = $this->resolveBarisJurnal($template, $payload, $this->getEntitasAktif($entitasId));
+        // --- LANGKAH 2 & 3: Resolve akun & nominal dari payload ---
+        $baris = $this->resolveBarisDariSettingJurnal($rules, $payload, $entitasAktif);
+
+        if (empty($baris)) {
+            throw new \InvalidArgumentException(
+                "Nominal transaksi [{$kodeTransaksi}] bernilai 0 sehingga tidak ada baris jurnal yang terbentuk."
+            );
+        }
 
         // --- LANGKAH 4: Validasi balance Debit = Kredit ---
         $totalDebit  = array_sum(array_column($baris, 'debet'));
         $totalKredit = array_sum(array_column($baris, 'kredit'));
 
         if (abs($totalDebit - $totalKredit) > 0.001) {
-            // Toleransi 0.001 untuk menghindari floating-point imprecision
             throw new JurnalTidakBalanceException($totalDebit, $totalKredit);
         }
 
-        // --- LANGKAH 5: Validasi periode masih OPEN ---
+        // --- LANGKAH 5: Validasi periode belum ditutup di periode_tutup tenant ---
         $tanggal = \Carbon\Carbon::parse($payload['tanggal_jurnal'] ?? now())->toDateString();
         [$tahun, $bulan] = $this->parsePeriode($tanggal);
-        $this->pastikanPeriodeTerbuka($tahun, $bulan, $entitasId);
+        $this->pastikanPeriodeTerbuka($tahun, $bulan, $entitasAktif);
 
-        // --- LANGKAH 6 & 7: Nomor jurnal + panggil SP (dalam 1 transaksi) ---
+        // --- LANGKAH 6 & 7: Tulis ke jurnal tenant + CALL sp_posting_jurnal_v2 ---
         return $this->tulisJurnal($tahun, $bulan, [
             'nomor_nota'     => $payload['nomor_nota'] ?? null,
             'tanggal_jurnal' => $tanggal,
@@ -119,7 +133,7 @@ class JurnalService
             'source_type'    => $sourceType,
             'source_id'      => $sourceId,
             'keterangan'     => $keterangan,
-        ], $baris, $sourceType, $sourceId, 'OTOMATIS', $entitasId);
+        ], $baris, $sourceType, $sourceId, 'OTOMATIS', $entitasAktif);
     }
 
     // =========================================================================
@@ -140,7 +154,7 @@ class JurnalService
      * @throws JurnalTidakBalanceException
      * @throws PeriodeTutupException
      */
-    public function postingManual(array $header, array $baris): JurnalHeader
+    public function postingManual(array $header, array $baris, ?int $entitasId = null): JurnalHeader
     {
         // Ubah format ['posisi' => 'D', 'nilai' => 100000] menjadi
         // format internal ['debet' => 100000, 'kredit' => 0]
@@ -166,7 +180,7 @@ class JurnalService
         // Validasi periode
         $tanggal = \Carbon\Carbon::parse($header['tanggal_jurnal'] ?? now())->toDateString();
         [$tahun, $bulan] = $this->parsePeriode($tanggal);
-        $this->pastikanPeriodeTerbuka($tahun, $bulan);
+        $this->pastikanPeriodeTerbuka($tahun, $bulan, $entitasId);
 
         return $this->tulisJurnal($tahun, $bulan, [
             'nomor_nota'     => $header['nomor_nota'] ?? null,
@@ -178,7 +192,7 @@ class JurnalService
             'source_type'    => $header['source_type'] ?? null,
             'source_id'      => $header['source_id'] ?? null,
             'keterangan'     => $header['keterangan'],
-        ], $barisInternal, $header['source_type'] ?? null, isset($header['source_id']) ? (int) $header['source_id'] : null, $header['jenis_jurnal']);
+        ], $barisInternal, $header['source_type'] ?? null, isset($header['source_id']) ? (int) $header['source_id'] : null, $header['jenis_jurnal'], $entitasId);
     }
 
     // =========================================================================
@@ -198,50 +212,32 @@ class JurnalService
      */
     public function balik(int $idJurnal, string $alasan, ?int $entitasId = null): JurnalHeader
     {
-        return DB::transaction(function () use ($idJurnal, $alasan, $entitasId) {
-            // 1. Validasi awal di level PHP. lockForUpdate: dua user yang
-            //    menekan "Balik" bersamaan akan antre, yang kedua pasti gagal.
-            $jurnalAsal = JurnalHeader::lockForUpdate()->findOrFail($idJurnal);
+        $entitasAktif = $this->getEntitasAktif($entitasId);
+        if ($entitasAktif === null) {
+            throw new \RuntimeException('Entitas aktif belum dipilih.');
+        }
 
-            // Defense in depth: jangan hanya mengandalkan EntitasScope.
-            // Jika pemanggil terikat entitas, jurnal WAJIB milik entitas itu.
-            // Dilempar sebagai "tidak ditemukan" agar tidak membocorkan
-            // keberadaan jurnal milik desa lain.
-            $entitasPemanggil = $this->getEntitasAktif($entitasId);
-            if ($entitasPemanggil !== null && (int) $jurnalAsal->id_entitas !== $entitasPemanggil) {
-                throw (new ModelNotFoundException())->setModel(JurnalHeader::class, [$idJurnal]);
-            }
+        \App\Services\TenantAkuntansiService::switchToTenant($entitasAktif);
 
-            // Mulai titik ini semua operasi memakai entitas PEMILIK jurnal,
-            // bukan entitas session (penting untuk superadmin mode konsolidasi).
-            $idEntitasJurnal = (int) $jurnalAsal->id_entitas;
+        $row = DB::connection('akuntansi')->table('jurnal')
+            ->where('id_jurnal', $idJurnal)
+            ->first();
 
-            $sudahDibalik = JurnalHeader::where('id_jurnal_asal', $idJurnal)->first();
-            if ($sudahDibalik) {
-                throw new JurnalSudahDibalikException($idJurnal, $sudahDibalik->id_jurnal);
-            }
+        if (! $row) {
+            throw (new ModelNotFoundException())->setModel(JurnalHeader::class, [$idJurnal]);
+        }
 
-            if ($jurnalAsal->status !== 'POSTED') {
-                throw new \InvalidArgumentException(
-                    "Jurnal #{$idJurnal} berstatus [{$jurnalAsal->status}], bukan POSTED."
-                );
-            }
-
-            $tanggalPembalik = now()->toDateString();
-            [$tahun, $bulan] = $this->parsePeriode($tanggalPembalik);
-            $this->pastikanPeriodeTerbuka($tahun, $bulan, $idEntitasJurnal);
-
-            // 2. Eksekusi Stored Procedure (ikut transaksi ini, tanpa COMMIT sendiri).
-            //    SP ikut memvalidasi id_entitas sebagai lapisan pertahanan terakhir.
-            $result = DB::select('CALL sp_jurnal_pembalik(?, ?, ?, ?)', [
-                $idJurnal,
-                $idEntitasJurnal,
-                Auth::id() ?? 1,
-                $alasan,
-            ]);
-
-            return JurnalHeader::findOrFail($result[0]->id_jurnal);
+        DB::connection('akuntansi')->transaction(function () use ($row) {
+            DB::connection('akuntansi')->statement('CALL sp_batal_v2(?)', [$row->nota]);
         }, 3);
+
+        $hasil = new JurnalHeader();
+        $hasil->id_jurnal = $idJurnal;
+        $hasil->id_entitas = $entitasAktif;
+        $hasil->no_jurnal = $row->nota;
+        $hasil->status = 'REVERSED';
+
+        return $hasil;
     }
 
     // =========================================================================
@@ -479,27 +475,103 @@ class JurnalService
             : $unitUsaha->kode_akun_pendapatan_non_anggota;
     }
 
-    /** Validasi bahwa periode akuntansi masih OPEN */
+    /**
+     * Terjemahkan aturan `setting_jurnal` tenant + payload transaksi menjadi baris jurnal konkret.
+     */
+    private function resolveBarisDariSettingJurnal($rules, array $payload, int $entitasId): array
+    {
+        $connAcc = DB::connection('akuntansi');
+        $kasBank = null;
+        if (isset($payload['id_kas_bank'])) {
+            $kasBank = KasBank::withoutGlobalScope(EntitasScope::class)
+                ->where('id_kas_bank', $payload['id_kas_bank'])
+                ->where('id_entitas', $entitasId)
+                ->first();
+        }
+
+        $unitUsaha = null;
+        if (isset($payload['kode_unit'])) {
+            $unitUsaha = DB::table('master_unit_usaha')
+                ->where('kode_unit_usaha', $payload['kode_unit'])
+                ->first();
+        }
+
+        $nilaiUtama = (float) (
+            $payload['nilai']
+            ?? $payload['total_bayar']
+            ?? $payload['total_pembelian']
+            ?? $payload['total_nilai']
+            ?? $payload['nilai_hak_pemilik']
+            ?? $payload['nilai_imbalan']
+            ?? $payload['nilai_susut']
+            ?? $payload['nilai_kerugian']
+            ?? $payload['nilai_selisih']
+            ?? $payload['nilai_penerimaan']
+            ?? 0
+        );
+        $nilaiHpp = (float) ($payload['total_hpp'] ?? $payload['nilai_hpp'] ?? 0);
+
+        $coaMap = $connAcc->table('master_coa')->get()->keyBy('kode_anak');
+        $baris = [];
+
+        foreach ($rules as $idx => $rule) {
+            $kodeAkun = $rule->kode_anak;
+            $coa = $coaMap->get($kodeAkun);
+
+            // Override kas/bank pilihan kasir jika baris setting merujuk akun kas/bank (induk 111 / 1112)
+            if ($kasBank && $coa && in_array($coa->kode_induk, ['111', '1112'], true) && $coaMap->has($kasBank->kode_akun)) {
+                $kodeAkun = $kasBank->kode_akun;
+            } elseif ($unitUsaha) {
+                if ($kodeAkun === '11231' && $unitUsaha->kode_akun_persediaan && $coaMap->has($unitUsaha->kode_akun_persediaan)) {
+                    $coaOverride = $coaMap->get($unitUsaha->kode_akun_persediaan);
+                    if ($coaOverride->is_transaction === 'T' && $coaOverride->kelompok === 'Aktiva') {
+                        $kodeAkun = $unitUsaha->kode_akun_persediaan;
+                    }
+                } elseif ($kodeAkun === '431' && $unitUsaha->kode_akun_hpp && $coaMap->has($unitUsaha->kode_akun_hpp)) {
+                    $coaOverride = $coaMap->get($unitUsaha->kode_akun_hpp);
+                    if ($coaOverride->is_transaction === 'T' && $coaOverride->kelompok === 'HPP') {
+                        $kodeAkun = $unitUsaha->kode_akun_hpp;
+                    }
+                }
+            }
+
+            $nilai = ($rule->nilai === 'HPP') ? $nilaiHpp : $nilaiUtama;
+            if ($nilai <= 0) {
+                continue;
+            }
+
+            $baris[] = [
+                'urutan'     => $idx + 1,
+                'kode_anak'  => $kodeAkun,
+                'debet'      => $rule->sisi === 'D' ? $nilai : 0.0,
+                'kredit'     => $rule->sisi === 'K' ? $nilai : 0.0,
+                'id_pihak'   => $payload['id_pihak'] ?? null,
+                'keterangan' => null,
+            ];
+        }
+
+        return $baris;
+    }
+
+    /** Validasi bahwa periode akuntansi belum ditutup di tabel `periode_tutup` tenant */
     private function pastikanPeriodeTerbuka(int $tahun, int $bulan, ?int $entitasId = null): void
     {
         $entitasId = $this->getEntitasAktif($entitasId);
-
-        $status = DB::table('periode_akuntansi')
-            ->where('id_entitas', $entitasId)
-            ->where('tahun', $tahun)
-            ->where('bulan', $bulan)
-            ->value('status');
-
-        if ($status === null) {
-            // Periode belum dibuat Ã¢â‚¬â€ anggap terbuka (sistem baru / fresh)
+        if ($entitasId === null) {
             return;
         }
 
-        if ($status !== 'OPEN') {
+        \App\Services\TenantAkuntansiService::switchToTenant($entitasId);
+
+        $sudahTutup = DB::connection('akuntansi')->table('periode_tutup')
+            ->where('tahun_jurnal', $tahun)
+            ->where('bulan_jurnal', $bulan)
+            ->exists();
+
+        if ($sudahTutup) {
             throw new PeriodeTutupException($tahun, $bulan);
         }
     }
-
     /** Ubah string tanggal menjadi [tahun, bulan] */
     private function parsePeriode(string $tanggal): array
     {
@@ -524,13 +596,12 @@ class JurnalService
         $entitasId = $this->getEntitasAktif($entitasId);
         $prefix = sprintf('JRN-%d-%02d-', $tahun, $bulan);
 
-        // Nilai awal jika counter prefix ini belum ada: lanjutkan dari nomor
-        // tertinggi yang sudah ada (data lama sebelum tabel counter dibuat).
-        $nomorLama = DB::table('jurnal_header')
-            ->where('id_entitas', $entitasId)
-            ->where('no_jurnal', 'like', $prefix . '%')
-            ->pluck('no_jurnal')
-            ->map(fn (string $noJurnal) => (int) substr($noJurnal, strlen($prefix)))
+        // Nilai awal jika counter prefix ini belum ada: lanjutkan dari nomor tertinggi di jurnal tenant
+        \App\Services\TenantAkuntansiService::switchToTenant($entitasId);
+        $nomorLama = DB::connection('akuntansi')->table('jurnal')
+            ->where('nota', 'like', $prefix . '%')
+            ->pluck('nota')
+            ->map(fn (string $nota) => (int) substr($nota, strlen($prefix)))
             ->max() ?? 0;
         $nomorAwal = $nomorLama + 1;
 
@@ -616,19 +687,67 @@ class JurnalService
                     return $this->postingSqlite($jsonPayload);
                 }
 
-                // Pastikan string JSON dan variabel teks di stored procedure memakai
-                // collation yang sama dengan kolom kode akun jurnal.
-                DB::statement("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+                // Tulis langsung ke tabel `jurnal` di database akuntansi tenant & posting via SP dosen
+                \App\Services\TenantAkuntansiService::switchToTenant($entitasId);
+                $connAcc = DB::connection('akuntansi');
 
-                // CALL SP -> mengembalikan satu baris dengan kolom id_jurnal.
-                // SP tidak COMMIT sendiri; ia ikut transaksi ini.
-                $hasil = DB::select('CALL sp_post_jurnal(?, ?, ?)', [
-                    $entitasId,
-                    Auth::id(),
-                    $jsonPayload,
-                ]);
+                $nota = $header['nomor_nota'] ?: $noJurnal;
+                $tgl = $header['tanggal_jurnal'] ?? now()->toDateString();
+                $tglFull = (strlen($tgl) <= 10) ? $tgl . ' ' . date('H:i:s') : $tgl;
 
-                return JurnalHeader::findOrFail($hasil[0]->id_jurnal);
+                // Idempotency: jika nota ini sudah tercatat di jurnal tenant, kembalikan saja
+                $existingId = $connAcc->table('jurnal')->where('nota', $nota)->value('id_jurnal');
+                if ($existingId) {
+                    $existing = new JurnalHeader();
+                    $existing->id_jurnal = (int) $existingId;
+                    $existing->id_entitas = $entitasId;
+                    $existing->no_jurnal = $nota;
+                    $existing->status = 'POSTED';
+                    return $existing;
+                }
+
+                $firstId = $connAcc->transaction(function () use ($connAcc, $entitasId, $nota, $tglFull, $header, $baris) {
+                    $first = null;
+                    foreach ($baris as $b) {
+                        $debet = (float) ($b['debet'] ?? 0);
+                        $kredit = (float) ($b['kredit'] ?? 0);
+                        if ($debet == 0 && $kredit == 0) {
+                            continue;
+                        }
+                        $kodeAnak = $b['kode_anak'];
+                        $kodeInduk = $connAcc->table('master_coa')->where('kode_anak', $kodeAnak)->value('kode_induk');
+                        $idJ = $connAcc->table('jurnal')->insertGetId([
+                            'id_entitas'        => $entitasId,
+                            'nota'              => $nota,
+                            'keterangan'        => $b['keterangan'] ?? ($header['keterangan'] ?? 'Transaksi'),
+                            'tanggal_transaksi' => $tglFull,
+                            'kode_induk'        => $kodeInduk,
+                            'kode_anak'         => $kodeAnak,
+                            'debet'             => $debet,
+                            'kredit'            => $kredit,
+                            'saldo'             => 0,
+                            'status_posting'    => 0,
+                            'sumber'            => 'TRX',
+                            'created_at'        => now(),
+                            'updated_at'        => now(),
+                        ]);
+                        if (! $first) {
+                            $first = $idJ;
+                        }
+                    }
+
+                    $connAcc->statement('CALL sp_posting_jurnal_v2(?, ?)', [$entitasId, $nota]);
+
+                    return $first;
+                });
+
+                $hasil = new JurnalHeader();
+                $hasil->id_jurnal = (int) $firstId;
+                $hasil->id_entitas = $entitasId;
+                $hasil->no_jurnal = $nota;
+                $hasil->status = 'POSTED';
+
+                return $hasil;
             }, 3);
 
 

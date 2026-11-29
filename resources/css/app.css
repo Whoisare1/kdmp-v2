@@ -6,14 +6,13 @@
 @source '../**/*.js';
 
 /*
- * Token desain KDMP.
+ * Token desain KDMP (Tema Asli Buku Besar Koperasi Desa).
  *
- * Konsepnya: buku besar koperasi desa, bukan dashboard SaaS generik.
- * "ink"   -> sampul buku besar / tinta, dipakai untuk sidebar gelap.
+ * "ink"   -> sampul buku besar / tinta, dipakai untuk sidebar & header gelap.
  * "paper" -> kertas ledger, latar konten utama.
- * "merah" -> aksen utama (Merah Putih), dipakai HEMAT: status, tombol utama.
- * "sawah" -> hijau sawah, dipakai untuk status positif/lunas/surplus.
- * "padi"  -> emas gabah, dipakai untuk status pending/menunggu.
+ * "merah" -> aksen utama (Merah Putih), dipakai untuk status aktif & tombol utama.
+ * "sawah" -> hijau sawah, dipakai untuk status positif/lunas/surplus/seimbang.
+ * "padi"  -> emas gabah, dipakai untuk status pending/menunggu/peringatan.
  */
 @theme {
     --font-display: 'Fraunces', ui-serif, Georgia, serif;
@@ -51,3 +50,63 @@
 }
 
 [x-cloak] { display: none !important; }
+
+/*
+ * ============================================================================
+ * Token Komponen Modul Akuntansi (.biz-scope) — Selaras 100% dengan Tema KDMP
+ * ============================================================================
+ * Mengadopsi struktur & pola UX BizBooks Pro (banner gelap, KPI left-accent,
+ * tabel akuntansi terstruktur, report picker, sticky footer) dengan warna
+ * dan tipografi asli KDMP yang lebih besar dan tajam.
+ */
+.biz-scope {
+    --biz-canvas: #f6f5ec;
+    --biz-surface: #ffffff;
+    --biz-surface-subtle: #fbfaf7;
+    --biz-header-bg: #1c211a;
+
+    --biz-text-primary: #1c211a;
+    --biz-text-secondary: #333c2d;
+    --biz-text-muted: #525e49;
+
+    --biz-border: #ddd9cb;
+    --biz-border-light: #ebe8de;
+    --biz-shadow: 0 1px 3px rgba(20, 23, 15, 0.06);
+    --biz-shadow-hover: 0 4px 12px rgba(20, 23, 15, 0.10);
+
+    --biz-primary: #a8321f;
+    --biz-primary-hover: #8c281a;
+    --biz-primary-soft: #fbebe8;
+
+    --biz-success: #4f7351;
+    --biz-success-soft: #e3ead9;
+    --biz-warning: #b98a2c;
+    --biz-warning-soft: #f3e6c3;
+    --biz-danger: #a8321f;
+    --biz-danger-soft: #fbebe8;
+    --biz-info: #333c2d;
+    --biz-info-soft: #ebe8de;
+    --biz-orange: #b98a2c;
+
+    --reg-font: 14px;
+    --reg-row-h: 42px;
+    --reg-pad-y: 10px;
+}
+
+.biz-scope .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.biz-scope .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.biz-scope .custom-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(69, 79, 61, 0.3);
+    border-radius: 9999px;
+}
+
+.biz-scope .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(51, 60, 45, 0.55);
+}

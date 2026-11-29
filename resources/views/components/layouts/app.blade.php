@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title ?? 'Dashboard' }} &mdash; Ngobar</title>
+    <title>{{ $title ?? 'Dashboard' }} &mdash; KDMP</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -27,7 +27,7 @@
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
                     </button>
                     <div class="hidden sm:block">
-                        <h1 class="font-display text-lg font-semibold text-ink-900 leading-tight">{{ $title ?? 'Ngobar' }}</h1>
+                        <h1 class="font-display text-lg font-semibold text-ink-900 leading-tight">{{ $title ?? 'KDMP' }}</h1>
                         @if(isset($eyebrow))
                         <p class="font-mono text-[10px] uppercase tracking-widest text-paper-500 mt-0.5">{{ $eyebrow }}</p>
                         @endif

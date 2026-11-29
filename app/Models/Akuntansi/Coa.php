@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 class Coa extends Model
 {
+    protected $connection = 'akuntansi';
     protected $table = 'master_coa';
     protected $primaryKey = 'kode_anak';
     public $incrementing = false;

@@ -199,7 +199,13 @@ class EntitasController extends Controller
     {
         $item = Entitas::findOrFail($id);
 
-        $hasJurnal = DB::table('jurnal_header')->where('id_entitas', $item->id_entitas)->exists();
+        $hasJurnal = false;
+        try {
+            \App\Services\TenantAkuntansiService::switchToTenant($item);
+            $hasJurnal = DB::connection('akuntansi')->table('jurnal')->exists();
+        } catch (\Throwable $e) {
+            $hasJurnal = false;
+        }
         $hasPembelian = DB::table('pembelian')->where('id_entitas', $item->id_entitas)->exists();
         $hasPenjualan = DB::table('penjualan')->where('id_entitas', $item->id_entitas)->exists();
 
@@ -254,12 +260,14 @@ class EntitasController extends Controller
             }
         }
 
-        // 3. Periode Akuntansi (Bulan 1 s/d 13 OPEN)
-        for ($bulan = 1; $bulan <= 13; $bulan++) {
-            DB::table('periode_akuntansi')->updateOrInsert(
-                ['id_entitas' => $idEntitas, 'tahun' => $tahun, 'bulan' => $bulan],
-                ['status' => 'OPEN']
-            );
+        // 3. Database Akuntansi Tenant (6 tabel konsep dosen: master_coa, jurnal, buku_besar, neraca, periode_tutup, setting_jurnal)
+        try {
+            $entitasObj = Entitas::find($idEntitas);
+            if ($entitasObj) {
+                \App\Services\TenantAkuntansiService::provisionTenantDatabase($entitasObj);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Provisioning tenant entitas #{$idEntitas}: " . $e->getMessage());
         }
 
         // 4. Relasi Pihak 'entitas_lain' timbal-balik dengan entitas aktif lainnya (untuk Konsinyasi M7)

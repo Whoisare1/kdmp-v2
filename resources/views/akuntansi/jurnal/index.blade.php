@@ -1,43 +1,86 @@
-<x-layouts.app title="Daftar Jurnal" eyebrow="Akuntansi">
+<x-layouts.akuntansi title="Buku Jurnal Umum">
 
-    {{-- ===== Header ===== --}}
-    <div class="mb-5 flex items-start justify-between gap-4">
-        <div>
-            <h1 class="font-display text-xl font-semibold text-ink-900">Buku Jurnal</h1>
-            <p class="mt-1 text-sm text-ink-600">
-                Daftar semua jurnal yang telah diposting. Jurnal dibuat otomatis dari transaksi atau manual via Kas Masuk/Keluar.
-            </p>
-        </div>
-        @if($totalPosted > 0)
-            <div class="shrink-0 rounded border border-paper-200 bg-paper-50 px-4 py-2 text-right">
-                <p class="text-xs text-ink-500">Total Jurnal POSTED</p>
-                <p class="font-mono text-base font-bold text-ink-900">{{ number_format($totalPosted) }} entri</p>
-            </div>
-        @endif
+    {{-- ===== Header Banner Gelap ===== --}}
+    <x-ui.page-banner
+        title="Buku Jurnal Umum"
+        eyebrow="Akuntansi · Jurnal Umum"
+        subtitle="Pencatatan seluruh transaksi (Penjualan Kasir, Pengadaan Gudang, Kas, dan Penyesuaian) dalam satu buku jurnal flat dengan pelacakan saldo berjalan."
+        :count="number_format($jurnal->total(), 0, ',', '.') . ' entri'"
+    >
+        <x-slot:actions>
+            <button
+                type="button"
+                @click="$dispatch('open-transaksi-modal', { jenis: 'jurnal_manual' })"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-merah-600"
+            >
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Catat Transaksi / Jurnal</span>
+            </button>
+            @if($totalUnposted > 0)
+                <form action="{{ route('akuntansi.jurnal.posting-semua') }}" method="POST" onsubmit="return confirm('Posting {{ $totalUnposted }} baris transaksi yang belum diposting via Stored Procedure?');">
+                    @csrf
+                    <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg border border-padi-500 bg-padi-500 px-3.5 py-2 text-sm font-semibold text-ink-950 transition-colors hover:bg-padi-600">
+                        <span>⚡ Posting Semua Antrean ({{ number_format($totalUnposted, 0, ',', '.') }})</span>
+                    </button>
+                </form>
+            @endif
+        </x-slot:actions>
+    </x-ui.page-banner>
+
+    {{-- ===== KPI Strip ===== --}}
+    <div class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <x-ui.kpi-card
+            label="Baris Posted"
+            value="{{ number_format($totalPosted, 0, ',', '.') }}"
+            caption="Sudah masuk ke Buku Besar"
+            accent="emerald"
+        />
+        <x-ui.kpi-card
+            label="Antrean Posting"
+            value="{{ number_format($totalUnposted, 0, ',', '.') }}"
+            caption="Menunggu proses posting"
+            :accent="$totalUnposted > 0 ? 'amber' : 'slate'"
+            :valueColor="$totalUnposted > 0 ? 'amber' : null"
+        />
+        <x-ui.kpi-card
+            label="Total Debet (Halaman)"
+            value="Rp {{ number_format($jurnal->sum('debet'), 0, ',', '.') }}"
+            caption="Akumulasi debet tampil"
+            accent="blue"
+        />
+        <x-ui.kpi-card
+            label="Total Kredit (Halaman)"
+            value="Rp {{ number_format($jurnal->sum('kredit'), 0, ',', '.') }}"
+            caption="Akumulasi kredit tampil"
+            accent="teal"
+        />
     </div>
 
-    @if(! $idEntitas)
-        <div class="mb-5 rounded border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 flex items-center justify-between">
-            <div>
-                ℹ️ Menampilkan jurnal <strong>Semua Entitas (Global)</strong>. Gunakan dropdown di bilah atas jika ingin fokus pada entitas tertentu.
-            </div>
+    {{-- ===== Filter Bar Inline ===== --}}
+    <x-ui.filter-bar
+        :action="route('akuntansi.jurnal.index')"
+        :resetUrl="route('akuntansi.jurnal.index', ['tahun' => $tahun])"
+        submitLabel="Tampilkan"
+        columns="grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
+    >
+        <div>
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Tahun</label>
+            <input
+                type="number"
+                name="tahun"
+                value="{{ $tahun }}"
+                min="2000"
+                max="2099"
+                class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none"
+            >
         </div>
-    @endif
-
-    {{-- ===== Filter ===== --}}
-    <form method="GET" action="{{ route('akuntansi.jurnal.index') }}"
-          class="mb-5 flex flex-wrap items-end gap-3 rounded border border-paper-200 bg-paper-50 p-4">
 
         <div>
-            <label class="block text-xs font-medium text-ink-700 mb-1">Tahun</label>
-            <input type="number" name="tahun" value="{{ $tahun }}" min="2000" max="2099"
-                   class="rounded border border-paper-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400 w-24">
-        </div>
-
-        <div>
-            <label class="block text-xs font-medium text-ink-700 mb-1">Bulan</label>
-            <select name="bulan" class="rounded border border-paper-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                <option value="">Semua</option>
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Bulan</label>
+            <select name="bulan" class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                <option value="">Semua Bulan</option>
                 @foreach(range(1,12) as $b)
                     <option value="{{ $b }}" @selected($b == $bulan)>
                         {{ \Carbon\Carbon::create()->month($b)->locale('id')->monthName }}
@@ -47,137 +90,132 @@
         </div>
 
         <div>
-            <label class="block text-xs font-medium text-ink-700 mb-1">Jenis Jurnal</label>
-            <select name="jenis" class="rounded border border-paper-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
-                <option value="">Semua</option>
-                @foreach(['OTOMATIS','MANUAL','SALDO_AWAL','PENYESUAIAN','PEMBALIK','PENUTUP'] as $j)
-                    <option value="{{ $j }}" @selected($j === $jenis)>{{ $j }}</option>
-                @endforeach
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Status Posting</label>
+            <select name="status" class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+                <option value="">Semua Status</option>
+                <option value="POSTED" @selected($status === 'POSTED')>POSTED (Sudah Dihitung)</option>
+                <option value="UNPOSTED" @selected($status === 'UNPOSTED')>PENDING (Antrean)</option>
             </select>
         </div>
 
-        <div class="flex-1 min-w-[180px]">
-            <label class="block text-xs font-medium text-ink-700 mb-1">Cari</label>
-            <input type="text" name="q" value="{{ $q }}" placeholder="No. jurnal, keterangan, kode transaksi..."
-                   class="w-full rounded border border-paper-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-merah-400">
+        <div>
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Cari</label>
+            <input
+                type="text"
+                name="q"
+                value="{{ $q }}"
+                placeholder="No. nota, keterangan, kode akun..."
+                class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none"
+            >
         </div>
+    </x-ui.filter-bar>
 
-        <button type="submit"
-                class="rounded bg-merah-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-merah-600 transition">
-            Tampilkan
-        </button>
-        <a href="{{ route('akuntansi.jurnal.index', ['tahun' => $tahun]) }}"
-           class="rounded border border-paper-300 px-4 py-1.5 text-sm text-ink-600 hover:bg-paper-200 transition">
-            Reset
-        </a>
-    </form>
+    {{-- ===== Tabel Jurnal Flat ===== --}}
+    <x-ui.data-table
+        title="Daftar Baris Jurnal"
+        :subtitle="$jurnal->total() > 0 ? 'Menampilkan ' . $jurnal->firstItem() . '–' . $jurnal->lastItem() . ' dari ' . number_format($jurnal->total(), 0, ',', '.') . ' entri jurnal' : 'Belum ada transaksi untuk filter ini'"
+        :empty="$jurnal->isEmpty()"
+        emptyMessage="Tidak ada baris jurnal untuk filter yang dipilih. Transaksi dari kasir, pengadaan, atau saldo awal akan otomatis muncul di sini."
+    >
+        <x-slot:head>
+            <tr>
+                @if(! $idEntitas)
+                    <th class="px-4 py-3 text-left">Entitas</th>
+                @endif
+                <th class="px-4 py-3 text-left">Waktu Transaksi</th>
+                <th class="px-4 py-3 text-left">No. Nota</th>
+                <th class="px-4 py-3 text-left">Kode Akun</th>
+                <th class="px-4 py-3 text-left">Nama Rekening</th>
+                <th class="max-w-xs px-4 py-3 text-left">Keterangan</th>
+                <th class="px-4 py-3 text-right">Debet (Rp)</th>
+                <th class="px-4 py-3 text-right">Kredit (Rp)</th>
+                <th class="px-4 py-3 text-right">Saldo Berjalan (Rp)</th>
+                <th class="px-4 py-3 text-center">Status</th>
+                <th class="px-4 py-3 text-right">Aksi</th>
+            </tr>
+        </x-slot:head>
 
-    {{-- ===== Tabel ===== --}}
-    @if($jurnal->isEmpty())
-        <div class="rounded border border-dashed border-paper-300 bg-paper-50 py-12 text-center text-sm text-ink-400">
-            Tidak ada jurnal untuk filter yang dipilih.
-            @if(!$q && !$jenis)
-                <br>Pastikan sudah ada transaksi yang diposting di tahun <strong>{{ $tahun }}</strong>.
-            @endif
-        </div>
-    @else
-        <div class="overflow-hidden rounded border border-paper-200 bg-white shadow-sm">
-            <table class="w-full text-sm">
-                <thead>
-                    <tr class="border-b border-paper-200 bg-paper-100 text-xs font-medium uppercase tracking-wide text-ink-500">
-                        @if(! $idEntitas)
-                            <th class="px-4 py-2.5 text-left">Entitas</th>
+        @foreach($jurnal as $j)
+            <tr>
+                @if(! $idEntitas)
+                    <td class="whitespace-nowrap px-4 py-3 text-sm font-medium text-ink-900">
+                        {{ $j->entitas?->nama_entitas ?? "Entitas #{$j->id_entitas}" }}
+                    </td>
+                @endif
+                <td class="whitespace-nowrap px-4 py-3 font-mono text-sm tabular-nums text-ink-700">
+                    {{ \Carbon\Carbon::parse($j->tanggal_transaksi)->format('d M Y H:i:s') }}
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 font-mono text-sm font-semibold">
+                    <a href="{{ route('akuntansi.jurnal.show', $j->id_jurnal) }}" class="text-merah-600 hover:underline">
+                        {{ $j->nota }}
+                    </a>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 font-mono text-sm font-semibold text-ink-900">
+                    {{ $j->kode_anak }}
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-sm font-medium text-ink-900">
+                    {{ $j->akun?->nama_rekening ?? '-' }}
+                </td>
+                <td class="max-w-xs truncate px-4 py-3 text-sm text-ink-700" title="{{ $j->keterangan }}">
+                    {{ $j->keterangan ?? '—' }}
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm font-medium tabular-nums">
+                    {{ $j->debet > 0 ? number_format($j->debet, 0, ',', '.') : '—' }}
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm font-medium tabular-nums">
+                    {{ $j->kredit > 0 ? number_format($j->kredit, 0, ',', '.') : '—' }}
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm font-semibold tabular-nums {{ $j->saldo < 0 ? 'text-merah-600' : 'text-sawah-600' }}">
+                    {{ number_format($j->saldo, 0, ',', '.') }}
+                </td>
+                <td class="px-4 py-3 text-center">
+                    <x-ui.status-badge
+                        :status="$j->status_posting ? 'posted' : 'pending'"
+                        :label="$j->status_posting ? 'POSTED' : 'PENDING'"
+                    />
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right">
+                    @php
+                        $isRevRow = str_starts_with((string) $j->nota, 'REV-');
+                        $isLockedRow = str_starts_with((string) $j->nota, 'SA-') || str_starts_with((string) $j->nota, 'TTP-');
+                    @endphp
+                    <div class="inline-flex items-center justify-end gap-1.5">
+                        <a
+                            href="{{ route('akuntansi.jurnal.show', $j->id_jurnal) }}"
+                            class="inline-flex items-center rounded-md border border-paper-300 bg-paper-50 px-2.5 py-1 text-xs font-semibold text-ink-800 transition hover:bg-paper-200"
+                        >
+                            Detail
+                        </a>
+                        @if($j->status_posting && ! $isRevRow && ! $isLockedRow)
+                            <a
+                                href="{{ route('akuntansi.jurnal.show', ['jurnal' => $j->id_jurnal, 'balik' => 1]) }}"
+                                class="inline-flex items-center rounded-md border border-merah-400/50 bg-merah-50 px-2.5 py-1 text-xs font-semibold text-merah-600 transition hover:bg-merah-500 hover:text-white"
+                                title="Buat Jurnal Pembalik untuk nota {{ $j->nota }}"
+                            >
+                                ↺ Balik
+                            </a>
                         @endif
-                        <th class="px-4 py-2.5 text-left">Tanggal</th>
-                        <th class="px-4 py-2.5 text-left">No. Jurnal</th>
-                        <th class="px-4 py-2.5 text-left">Kode</th>
-                        <th class="px-4 py-2.5 text-left">Jenis</th>
-                        <th class="px-4 py-2.5 text-left max-w-xs">Keterangan</th>
-                        <th class="px-4 py-2.5 text-right">Total (Rp)</th>
-                        <th class="px-4 py-2.5 text-center">Status</th>
-                        <th class="px-4 py-2.5"></th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-paper-100">
-                    @foreach($jurnal as $j)
-                        <tr class="hover:bg-paper-50 transition {{ $j->status === 'REVERSED' ? 'opacity-50' : '' }}">
-                            @if(! $idEntitas)
-                                <td class="px-4 py-2.5 font-medium text-xs text-ink-800 whitespace-nowrap">
-                                    {{ $j->entitas?->nama_entitas ?? "Entitas #{$j->id_entitas}" }}
-                                </td>
-                            @endif
-                            <td class="px-4 py-2.5 font-mono text-xs text-ink-700 whitespace-nowrap">
-                                {{ \Carbon\Carbon::parse($j->tanggal_jurnal)->format('d M Y') }}
-                            </td>
-                            <td class="px-4 py-2.5 font-mono text-xs text-ink-800 whitespace-nowrap">
-                                {{ $j->no_jurnal }}
-                            </td>
-                            <td class="px-4 py-2.5">
-                                @if($j->kode_transaksi)
-                                    <span class="rounded bg-paper-200 px-1.5 py-0.5 font-mono text-xs text-ink-700">
-                                        {{ $j->kode_transaksi }}
-                                    </span>
-                                @else
-                                    <span class="text-xs text-ink-400">—</span>
-                                @endif
-                            </td>
-                            <td class="px-4 py-2.5">
-                                @php
-                                    $jenisColor = match($j->jenis_jurnal) {
-                                        'OTOMATIS'   => 'bg-blue-50 text-blue-700',
-                                        'MANUAL'     => 'bg-padi-100 text-padi-600',
-                                        'SALDO_AWAL' => 'bg-paper-200 text-ink-600',
-                                        'PENYESUAIAN'=> 'bg-amber-50 text-amber-700',
-                                        'PEMBALIK'   => 'bg-merah-50 text-merah-600',
-                                        'PENUTUP'    => 'bg-ink-800 text-paper-100',
-                                        default      => 'bg-paper-100 text-ink-600',
-                                    };
-                                @endphp
-                                <span class="rounded px-1.5 py-0.5 text-xs font-medium {{ $jenisColor }}">
-                                    {{ $j->jenis_jurnal }}
-                                </span>
-                            </td>
-                            <td class="px-4 py-2.5 text-ink-800 max-w-xs">
-                                <span class="line-clamp-1">{{ $j->keterangan ?? '—' }}</span>
-                            </td>
-                            <td class="px-4 py-2.5 text-right font-mono text-ink-900 whitespace-nowrap">
-                                {{ number_format($j->total_debet, 0, ',', '.') }}
-                            </td>
-                            <td class="px-4 py-2.5 text-center">
-                                @php
-                                    $statusColor = match($j->status) {
-                                        'POSTED'   => 'bg-sawah-100 text-sawah-700',
-                                        'DRAFT'    => 'bg-padi-100 text-padi-600',
-                                        'REVERSED' => 'bg-paper-200 text-ink-400 line-through',
-                                        default    => 'bg-paper-100 text-ink-500',
-                                    };
-                                @endphp
-                                <span class="rounded-full px-2 py-0.5 text-xs font-medium {{ $statusColor }}">
-                                    {{ $j->status }}
-                                </span>
-                            </td>
-                            <td class="px-4 py-2.5 text-right">
-                                <a href="{{ route('akuntansi.jurnal.show', $j->id_jurnal) }}"
-                                   class="text-xs text-merah-500 hover:text-merah-700 hover:underline transition">
-                                    Detail →
-                                </a>
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
+                    </div>
+                </td>
+            </tr>
+        @endforeach
 
-        {{-- Pagination --}}
-        @if($jurnal->hasPages())
-            <div class="mt-4">
-                {{ $jurnal->links() }}
-            </div>
+        @if($jurnal->isNotEmpty())
+            <x-slot:foot>
+                <tr class="text-sm">
+                    <td colspan="{{ ! $idEntitas ? 6 : 5 }}" class="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-ink-700">Total Halaman:</td>
+                    <td class="px-4 py-3 text-right font-mono tabular-nums">{{ number_format($jurnal->sum('debet'), 0, ',', '.') }}</td>
+                    <td class="px-4 py-3 text-right font-mono tabular-nums">{{ number_format($jurnal->sum('kredit'), 0, ',', '.') }}</td>
+                    <td colspan="3"></td>
+                </tr>
+            </x-slot:foot>
         @endif
 
-        <p class="mt-2 text-xs text-ink-400">
-            Menampilkan {{ $jurnal->firstItem() }}–{{ $jurnal->lastItem() }} dari {{ $jurnal->total() }} jurnal
-        </p>
-    @endif
+        @if($jurnal->hasPages())
+            <x-slot:pagination>
+                {{ $jurnal->links() }}
+            </x-slot:pagination>
+        @endif
+    </x-ui.data-table>
 
-</x-layouts.app>
+</x-layouts.akuntansi>
