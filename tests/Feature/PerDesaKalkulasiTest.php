@@ -8,6 +8,9 @@ use App\Models\Perencanaan\KomoditasKalkulasiDesa;
 use App\Models\Perencanaan\KetersediaanKomoditas;
 use App\Models\Tenant\Wilayah;
 use App\Services\Perencanaan\KalkulasiKebutuhanService;
+use Database\Seeders\DataAwalSeeder;
+use Database\Seeders\M2PerencanaanSeeder;
+use Database\Seeders\PeranSeeder;
 use Illuminate\Foundation\Testing\WithoutMiddleware;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -19,6 +22,16 @@ class PerDesaKalkulasiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        if (! Pengguna::where('email', 'manajer@kdmp-a.test')->exists()) {
+            $this->seed(PeranSeeder::class);
+            $this->seed(DataAwalSeeder::class);
+        }
+
+        if (! Komoditas::where('is_active', true)->exists()) {
+            $this->seed(M2PerencanaanSeeder::class);
+        }
+
         DB::beginTransaction();
     }
 

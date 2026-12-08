@@ -60,6 +60,7 @@ class DashboardM2Controller extends Controller
 
         // Query dasar hasil kalkulasi
         $queryHasil = HasilKalkulasi::with(['komoditas', 'wilayah'])
+            ->resmiTerbaru()
             ->where('id_wilayah', $idWilayah)
             ->where('tahun', $tahun);
 
@@ -171,7 +172,7 @@ class DashboardM2Controller extends Controller
         $jumlahCatatanProduksi = $produksiTersedia->sum(fn ($catatan) => $catatan->count());
 
         // 5. Informasi Waktu Kalkulasi & Versi Terakhir
-        $kalkulasiTerakhir = HasilKalkulasi::where('id_wilayah', $idWilayah)
+        $kalkulasiTerakhir = HasilKalkulasi::resmiTerbaru()->where('id_wilayah', $idWilayah)
             ->where('tahun', $tahun)
             ->when($bulan, fn ($q) => $q->where('bulan', $bulan))
             ->latest('created_at')

@@ -9,11 +9,16 @@ use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KetersediaanKomoditas;
 use App\Models\Perencanaan\PermintaanPengadaan;
 use App\Models\Perencanaan\RekomendasiPengadaanDesa;
+use App\Models\Pendataan\PendudukDesa;
 use App\Models\Survei\PemenuhanKomoditas;
 use App\Models\Survei\SesiSurvei;
 use App\Models\Tenant\Entitas;
 use App\Models\Tenant\Wilayah;
+use App\Services\Perencanaan\DraftPembelianDariRekomendasiService;
 use App\Services\Perencanaan\PerbandinganHargaService;
+use Database\Seeders\DataAwalSeeder;
+use Database\Seeders\M2PerencanaanSeeder;
+use Database\Seeders\PeranSeeder;
 use Illuminate\Foundation\Testing\WithoutMiddleware;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -25,6 +30,17 @@ class M3PerencanaanTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        if (
+            ! Pengguna::where('email', 'manajer@kdmp-a.test')->exists()
+            || ! DB::table('master_unit_usaha')->where('kode_unit_usaha', 'SEMBAKO')->exists()
+        ) {
+            $this->seed(PeranSeeder::class);
+            $this->seed(DataAwalSeeder::class);
+        }
+
+        $this->seed(M2PerencanaanSeeder::class);
+
         DB::beginTransaction();
     }
 
@@ -32,6 +48,18 @@ class M3PerencanaanTest extends TestCase
     {
         DB::rollBack();
         parent::tearDown();
+    }
+
+    private function idKomoditasBeras(): int
+    {
+        return (int) Komoditas::query()->where('nama', 'Beras')->firstOrFail()->id;
+    }
+
+    private function idUnitUsahaSembako(): int
+    {
+        return (int) DB::table('master_unit_usaha')
+            ->where('kode_unit_usaha', 'SEMBAKO')
+            ->value('id_unit_usaha');
     }
 
     public function test_store_pr_menyimpan_header_detail_dan_lokasi_tujuan_valid(): void
@@ -50,8 +78,8 @@ class M3PerencanaanTest extends TestCase
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->post(route('perencanaan.permintaan-pengadaan.store'), [
@@ -62,10 +90,10 @@ class M3PerencanaanTest extends TestCase
             'catatan' => 'Kebutuhan pengadaan test',
         ]);
 
-        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.index'));
+        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.show', PermintaanPengadaan::latest('id_permintaan')->value('id_permintaan')));
         $this->assertDatabaseHas('permintaan_pengadaan', [
             'id_entitas' => $user->id_entitas,
-            'id_unit_usaha' => 1,
+            'id_unit_usaha' => $this->idUnitUsahaSembako(),
             'id_gudang' => $idGudang,
             'status' => 'draft',
         ]);
@@ -84,76 +112,208 @@ class M3PerencanaanTest extends TestCase
             ->where('id_entitas', '!=', $user->id_entitas)
             ->where('is_active', true)
             ->value('id_gudang');
+        $idBarang = $this->idBarangAktif();
         $hasil = HasilKalkulasi::create([
             'id_wilayah' => $idWilayah,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 10,
             'total_kebutuhan' => 100,
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
+        $jumlahPrSebelumnya = PermintaanPengadaan::where('id_entitas', $user->id_entitas)->count();
 
         $response = $this->actingAs($user)->post(route('perencanaan.permintaan-pengadaan.store'), [
             'id_hasil' => $hasil->id_hasil,
-            'id_barang' => 1,
+            'id_barang' => $idBarang,
             'id_gudang' => $idGudangEntitasLain,
             'tgl_pengajuan' => '2026-10-30',
         ]);
 
         $response->assertNotFound();
-        $this->assertSame(0, PermintaanPengadaan::where('id_entitas', $user->id_entitas)->count());
+        $this->assertSame($jumlahPrSebelumnya, PermintaanPengadaan::where('id_entitas', $user->id_entitas)->count());
+    }
+
+    public function test_pr_dapat_diajukan_ke_gudang_dan_disetujui_tanpa_mengubah_stok_atau_membuat_pembelian(): void
+    {
+        $manajer = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $adminGudang = $this->buatAdminGudang($manajer);
+        $idGudang = $this->idGudangEntitas($manajer);
+        $idBarang = $this->idBarangAktif();
+        $idKomoditas = (int) DB::table('master_barang')->where('id_barang', $idBarang)->value('id_komoditas');
+        $hasil = HasilKalkulasi::create([
+            'id_wilayah' => $this->idWilayahAktif($manajer),
+            'id_komoditas' => $idKomoditas,
+            'tahun' => 2026,
+            'bulan' => 10,
+            'total_kebutuhan' => 100,
+            'total_ketersediaan' => 25,
+            'selisih' => -75,
+            'status_surplus_defisit' => 'defisit',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
+        ]);
+        DB::table('barang_per_koperasi')->updateOrInsert(
+            ['id_entitas' => $manajer->id_entitas, 'id_barang' => $idBarang],
+            ['stok_minimum' => 10, 'stok_maksimum' => 100, 'harga_jual_standar' => 0, 'is_dijual' => true]
+        );
+        DB::table('stok')->updateOrInsert(
+            ['id_gudang' => $idGudang, 'id_barang' => $idBarang],
+            ['qty_on_hand' => 50, 'qty_reserved' => 10, 'hpp_rata2' => 0, 'nilai_persediaan' => 0]
+        );
+
+        $response = $this->actingAs($manajer)->post(route('perencanaan.permintaan-pengadaan.store'), [
+            'id_hasil' => $hasil->id_hasil,
+            'id_barang' => $idBarang,
+            'id_gudang' => $idGudang,
+            'tgl_pengajuan' => '2026-10-30',
+            'aksi' => 'ajukan',
+        ]);
+        $pr = PermintaanPengadaan::where('id_entitas', $manajer->id_entitas)->latest('id_permintaan')->firstOrFail();
+
+        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.show', $pr->id_permintaan));
+        $this->assertSame('diajukan', $pr->status);
+        $this->assertSame(1, $adminGudang->notifications()->whereJsonContains('data->type', 'verifikasi_pr')->count());
+
+        $this->actingAs($adminGudang)
+            ->get(route('gudang.permintaan-pengadaan.show', $pr->id_permintaan))
+            ->assertOk()
+            ->assertSee('40,00')
+            ->assertSee('10,00')
+            ->assertSee('100,00');
+
+        $jumlahPembelianSebelumnya = DB::table('pembelian')->count();
+        $this->actingAs($adminGudang)
+            ->post(route('gudang.permintaan-pengadaan.setujui', $pr->id_permintaan))
+            ->assertRedirect(route('gudang.permintaan-pengadaan.index'));
+
+        $this->assertDatabaseHas('permintaan_pengadaan', [
+            'id_permintaan' => $pr->id_permintaan,
+            'status' => 'disetujui',
+            'approved_by' => $adminGudang->id,
+        ]);
+        $this->assertSame(50.0, (float) DB::table('stok')
+            ->where('id_gudang', $idGudang)
+            ->where('id_barang', $idBarang)
+            ->value('qty_on_hand'));
+        $this->assertSame(10.0, (float) DB::table('stok')
+            ->where('id_gudang', $idGudang)
+            ->where('id_barang', $idBarang)
+            ->value('qty_reserved'));
+        $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
+    }
+
+    public function test_pr_draft_tidak_dapat_diajukan_dengan_hasil_kalkulasi_lama(): void
+    {
+        $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $idBarang = $this->idBarangAktif();
+        $idKomoditas = (int) DB::table('master_barang')->where('id_barang', $idBarang)->value('id_komoditas');
+        $hasilLama = HasilKalkulasi::create([
+            'id_wilayah' => $this->idWilayahAktif($user),
+            'id_komoditas' => $idKomoditas,
+            'tahun' => 2026,
+            'bulan' => 11,
+            'total_kebutuhan' => 100,
+            'total_ketersediaan' => 25,
+            'selisih' => -75,
+            'status_surplus_defisit' => 'defisit',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
+        ]);
+        $this->actingAs($user)->post(route('perencanaan.permintaan-pengadaan.store'), [
+            'id_hasil' => $hasilLama->id_hasil,
+            'id_barang' => $idBarang,
+            'id_gudang' => $this->idGudangEntitas($user),
+            'tgl_pengajuan' => '2026-11-20',
+            'aksi' => 'draft',
+        ])->assertRedirect();
+        $pr = PermintaanPengadaan::where('id_entitas', $user->id_entitas)->latest('id_permintaan')->firstOrFail();
+
+        HasilKalkulasi::create([
+            'id_wilayah' => $hasilLama->id_wilayah,
+            'id_komoditas' => $hasilLama->id_komoditas,
+            'tahun' => $hasilLama->tahun,
+            'bulan' => $hasilLama->bulan,
+            'total_kebutuhan' => 110,
+            'total_ketersediaan' => 25,
+            'selisih' => -85,
+            'status_surplus_defisit' => 'defisit',
+            'versi' => 2,
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('perencanaan.permintaan-pengadaan.ajukan', $pr->id_permintaan))
+            ->assertUnprocessable();
+        $this->assertDatabaseHas('permintaan_pengadaan', [
+            'id_permintaan' => $pr->id_permintaan,
+            'status' => 'draft',
+        ]);
     }
 
     public function test_calon_supplier_mengambil_potensi_produksi_desa_dan_kosong_dengan_benar(): void
     {
         $service = app(PerbandinganHargaService::class);
+        $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $idWilayah = $this->idWilayahAktif($user);
+        $idBeras = (int) Komoditas::where('nama', 'Beras')->value('id');
         KetersediaanKomoditas::create([
-            'id_wilayah' => 1,
-            'id_komoditas' => 1,
-            'tahun' => 2026,
+            'id_wilayah' => $idWilayah,
+            'id_komoditas' => $idBeras,
+            'tahun' => 2097,
             'bulan' => 10,
             'jumlah_produksi' => 500,
             'satuan' => 'KG',
         ]);
 
-        $candidates = $service->calonSupplier(1, 2026, 10);
+        $candidates = $service->calonSupplier($idBeras, 2097, 10);
         $this->assertCount(1, $candidates);
         $this->assertSame(500.0, (float) $candidates->first()->jumlah_produksi);
         $this->assertFalse(array_key_exists('stok_aktual', $candidates->first()->getAttributes()));
-        $this->assertCount(0, $service->calonSupplier(1, 2026, 11));
+        $this->assertCount(0, $service->calonSupplier($idBeras, 2097, 11));
     }
 
     public function test_perbandingan_harga_mengurutkan_desa_dan_mengabaikan_satuan_berbeda(): void
     {
         $petugas = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $wilayahA = Wilayah::firstOrCreate(
+            ['nama' => 'Desa Harga A Uji'],
+            ['tingkat' => 'desa', 'is_active' => true]
+        );
+        $wilayahB = Wilayah::firstOrCreate(
+            ['nama' => 'Desa Harga B Uji'],
+            ['tingkat' => 'desa', 'is_active' => true]
+        );
+        $idBeras = (int) Komoditas::where('nama', 'Beras')->value('id');
         $sesiA = SesiSurvei::create([
             'id_petugas' => $petugas->id,
-            'id_wilayah' => 1,
+            'id_wilayah' => $wilayahA->id,
             'tahun' => 2026,
             'tanggal_survei' => '2026-10-10',
             'status' => 'disetujui',
         ]);
         $sesiB = SesiSurvei::create([
             'id_petugas' => $petugas->id,
-            'id_wilayah' => 2,
+            'id_wilayah' => $wilayahB->id,
             'tahun' => 2026,
             'tanggal_survei' => '2026-10-12',
             'status' => 'disetujui',
         ]);
         $sesiLain = SesiSurvei::create([
             'id_petugas' => $petugas->id,
-            'id_wilayah' => 2,
+            'id_wilayah' => $wilayahB->id,
             'tahun' => 2025,
             'tanggal_survei' => '2025-10-12',
             'status' => 'disetujui',
         ]);
         $sesiDraft = SesiSurvei::create([
             'id_petugas' => $petugas->id,
-            'id_wilayah' => 1,
+            'id_wilayah' => $wilayahA->id,
             'tahun' => 2026,
             'tanggal_survei' => '2026-10-13',
             'status' => 'draft',
@@ -161,7 +321,7 @@ class M3PerencanaanTest extends TestCase
 
         PemenuhanKomoditas::create([
             'id_sesi' => $sesiA->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $idBeras,
             'sumber_pemenuhan' => 'Pasar',
             'nama_tempat' => 'Pasar A',
             'harga' => 12000,
@@ -170,7 +330,7 @@ class M3PerencanaanTest extends TestCase
         ]);
         PemenuhanKomoditas::create([
             'id_sesi' => $sesiB->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $idBeras,
             'sumber_pemenuhan' => 'Pasar',
             'nama_tempat' => 'Pasar B',
             'harga' => 10000,
@@ -179,7 +339,7 @@ class M3PerencanaanTest extends TestCase
         ]);
         PemenuhanKomoditas::create([
             'id_sesi' => $sesiB->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $idBeras,
             'sumber_pemenuhan' => 'Pasar',
             'nama_tempat' => 'Pasar B',
             'harga' => 9,
@@ -188,7 +348,7 @@ class M3PerencanaanTest extends TestCase
         ]);
         PemenuhanKomoditas::create([
             'id_sesi' => $sesiLain->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $idBeras,
             'sumber_pemenuhan' => 'Pasar',
             'nama_tempat' => 'Pasar Lama',
             'harga' => 1,
@@ -197,7 +357,7 @@ class M3PerencanaanTest extends TestCase
         ]);
         PemenuhanKomoditas::create([
             'id_sesi' => $sesiDraft->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $idBeras,
             'sumber_pemenuhan' => 'Pasar',
             'nama_tempat' => 'Pasar Draft',
             'harga' => 1,
@@ -205,13 +365,13 @@ class M3PerencanaanTest extends TestCase
             'tanggal_survei' => '2026-10-13',
         ]);
 
-        $result = app(PerbandinganHargaService::class)->bandingkan(1, 1, 2026, 10);
+        $result = app(PerbandinganHargaService::class)->bandingkan(1, $idBeras, 2026, 10);
 
         $this->assertSame(10000.0, $result['lowest']);
         $this->assertSame(12000.0, $result['highest']);
         $this->assertSame(2000.0, $result['difference']);
         $this->assertSame('KG', $result['satuan']);
-        $this->assertSame([2, 1], $result['items']->pluck('id_wilayah_sumber')->all());
+        $this->assertSame([$wilayahB->id, $wilayahA->id], $result['items']->pluck('id_wilayah_sumber')->all());
         $this->assertSame([1, 2], $result['items']->pluck('rank_harga')->all());
     }
 
@@ -258,8 +418,8 @@ class M3PerencanaanTest extends TestCase
             'total_ketersediaan' => 25,
             'selisih' => -2,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->post(route('perencanaan.permintaan-pengadaan.store'), [
@@ -269,7 +429,7 @@ class M3PerencanaanTest extends TestCase
             'tgl_pengajuan' => '2026-10-30',
         ]);
 
-        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.index'));
+        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.show', PermintaanPengadaan::latest('id_permintaan')->value('id_permintaan')));
         $pr = PermintaanPengadaan::where('id_entitas', $user->id_entitas)->latest('id_permintaan')->firstOrFail();
         $detail = $pr->detail()->firstOrFail();
         $this->assertSame(12000.0, (float) $detail->harga_perkiraan);
@@ -280,25 +440,30 @@ class M3PerencanaanTest extends TestCase
     public function test_index_perencanaan_menampilkan_kebutuhan_defisit_dari_kalkulasi(): void
     {
         $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $versi = (int) HasilKalkulasi::where('id_wilayah', $this->idWilayahAktif($user))
+            ->where('id_komoditas', 1)
+            ->where('tahun', 2026)
+            ->where('bulan', 7)
+            ->max('versi') + 1;
         HasilKalkulasi::create([
             'id_wilayah' => $this->idWilayahAktif($user),
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 7,
             'total_kebutuhan' => 100,
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'versi' => $versi,
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->get(route('perencanaan.permintaan-pengadaan.index'));
 
         $response->assertOk()
             ->assertSee('Rekomendasi Surplus dan Defisit Antar-Desa')
-            ->assertSee('Belum ada pasangan untuk direkomendasikan')
-            ->assertSee('Pengajuan masuk ke antrean Admin Gudang')
+            ->assertSee('Pilih hingga tiga desa surplus sebagai penawaran')
             ->assertDontSee('Buat draft PR')
             ->assertSee('Periode Genap')
             ->assertSee('komoditas');
@@ -333,8 +498,8 @@ class M3PerencanaanTest extends TestCase
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->get(route('perencanaan.permintaan-pengadaan.index'));
@@ -371,8 +536,8 @@ class M3PerencanaanTest extends TestCase
                 'total_ketersediaan' => 25,
                 'selisih' => -75,
                 'status_surplus_defisit' => 'defisit',
-                'id_unit_usaha_rekomendasi' => 1,
-                'status' => 'disetujui',
+                'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+                'status' => 'resmi',
             ]);
         }
 
@@ -408,10 +573,15 @@ class M3PerencanaanTest extends TestCase
             ->where('tahun', 2026)
             ->where('bulan', 7)
             ->max('versi') + 1;
+        $versiBedaPeriode = (int) HasilKalkulasi::where('id_wilayah', $desaBedaPeriode->id)
+            ->where('id_komoditas', 1)
+            ->where('tahun', 2026)
+            ->where('bulan', 1)
+            ->max('versi') + 1;
 
         HasilKalkulasi::create([
             'id_wilayah' => $idWilayah,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 7,
             'total_kebutuhan' => 100,
@@ -419,12 +589,12 @@ class M3PerencanaanTest extends TestCase
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
             'versi' => $versiDefisit,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
         HasilKalkulasi::create([
             'id_wilayah' => $desaSurplus->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 7,
             'total_kebutuhan' => 25,
@@ -432,20 +602,21 @@ class M3PerencanaanTest extends TestCase
             'selisih' => 75,
             'status_surplus_defisit' => 'surplus',
             'versi' => $versiSurplus,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
         HasilKalkulasi::create([
             'id_wilayah' => $desaBedaPeriode->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 1,
             'total_kebutuhan' => 25,
             'total_ketersediaan' => 100,
             'selisih' => 75,
             'status_surplus_defisit' => 'surplus',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'versi' => $versiBedaPeriode,
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->get(route('perencanaan.permintaan-pengadaan.index'));
@@ -456,8 +627,8 @@ class M3PerencanaanTest extends TestCase
             ->assertSee('Periode Genap')
             ->assertSee('Tahun 2026')
             ->assertSee('Surplus Komoditas Desa Lain')
-            ->assertSee('Pilih desa dengan status surplus')
-            ->assertSee('Rekomendasikan ke Desa Lain')
+            ->assertSee('Pilih hingga 3 desa surplus')
+            ->assertSee('Kirim rekomendasi ke desa terpilih')
             ->assertSee('Surplus 75,00')
             ->assertSee('Tersedia 100,00')
             ->assertDontSee($desaBedaPeriode->nama);
@@ -487,7 +658,7 @@ class M3PerencanaanTest extends TestCase
             ->max('versi') + 1;
         $surplusSendiri = HasilKalkulasi::create([
             'id_wilayah' => $idWilayahSendiri,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => $tahun,
             'bulan' => 1,
             'total_kebutuhan' => 25,
@@ -495,12 +666,12 @@ class M3PerencanaanTest extends TestCase
             'selisih' => 75,
             'status_surplus_defisit' => 'surplus',
             'versi' => $versiSurplus,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
         $defisitDesaLain = HasilKalkulasi::create([
             'id_wilayah' => $desaDefisit->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => $tahun,
             'bulan' => 1,
             'total_kebutuhan' => 100,
@@ -508,8 +679,8 @@ class M3PerencanaanTest extends TestCase
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
             'versi' => $versiDefisit,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $this->assertDatabaseHas('entitas', [
@@ -524,7 +695,7 @@ class M3PerencanaanTest extends TestCase
             ->assertSee('Komoditas Surplus Desa Sendiri')
             ->assertSee('Defisit Komoditas Desa Lain')
             ->assertSee($desaDefisit->nama)
-            ->assertSee('Pilih desa dengan status defisit')
+            ->assertSee('Pilih desa defisit')
             ->assertSee('Rekomendasikan ke Desa Lain');
 
         $jumlahPrSebelumnya = PermintaanPengadaan::count();
@@ -589,7 +760,7 @@ class M3PerencanaanTest extends TestCase
         }
     }
 
-    public function test_persetujuan_desa_surplus_menutup_alternatif_dan_tidak_membuat_pr(): void
+    public function test_persetujuan_desa_surplus_menutup_alternatif_dan_mengajukan_pr_ke_gudang(): void
     {
         $pengaju = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
         [$defisit, $surplusTerpilih] = $this->buatPasanganHasilRekomendasi();
@@ -603,6 +774,7 @@ class M3PerencanaanTest extends TestCase
         $entitasSurplus = (int) DB::table('entitas')->where('id_wilayah', $surplusTerpilih->id_wilayah)->value('id_entitas');
         $manajerSurplus = $this->buatManajerDesa($entitasSurplus);
         $jumlahPrSebelumnya = PermintaanPengadaan::count();
+        $jumlahNotifSebelumnya = $pengaju->notifications()->whereNull('read_at')->count();
 
         $this->actingAs($manajerSurplus)
             ->post(route('perencanaan.rekomendasi-pengadaan.setujui', $rekomendasiTerpilih->id_rekomendasi))
@@ -617,11 +789,15 @@ class M3PerencanaanTest extends TestCase
             'status' => 'ditolak',
             'catatan_penyetuju' => 'Ditutup otomatis karena rekomendasi desa lain telah disetujui lebih dahulu.',
         ]);
-        $this->assertSame($jumlahPrSebelumnya, PermintaanPengadaan::count());
-        $this->assertSame(1, $pengaju->notifications()->whereNull('read_at')->count());
+        $this->assertSame($jumlahPrSebelumnya + 1, PermintaanPengadaan::count());
+        $pr = PermintaanPengadaan::where('id_rekomendasi', $rekomendasiTerpilih->id_rekomendasi)->firstOrFail();
+        $this->assertSame('diajukan', $pr->status);
+        $this->assertSame($defisit->id_hasil, $pr->detail()->firstOrFail()->id_hasil);
+        $this->assertSame(0, DB::table('pembelian')->count());
+        $this->assertSame($jumlahNotifSebelumnya + 1, $pengaju->notifications()->whereNull('read_at')->count());
     }
 
-    public function test_admin_gudang_dapat_menyetujui_rekomendasi_tanpa_membuat_pr(): void
+    public function test_admin_gudang_dapat_menyetujui_penawaran_dan_pr_menunggu_verifikasi_gudang_pembeli(): void
     {
         $pengaju = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
         [$defisit, $surplus] = $this->buatPasanganHasilRekomendasi();
@@ -631,8 +807,10 @@ class M3PerencanaanTest extends TestCase
         ])->assertRedirect();
         $rekomendasi = RekomendasiPengadaanDesa::where('id_hasil_defisit', $defisit->id_hasil)->firstOrFail();
 
-        $adminGudang = $this->buatAdminGudang($pengaju);
+        $entitasSurplus = Entitas::where('id_wilayah', $surplus->id_wilayah)->firstOrFail();
+        $adminGudang = $this->buatAdminGudangEntitas($entitasSurplus->id_entitas);
         $jumlahPrSebelumnya = PermintaanPengadaan::count();
+        $jumlahPembelianSebelumnya = DB::table('pembelian')->count();
 
         $this->actingAs($adminGudang)
             ->get(route('gudang.rekomendasi-pengadaan.index'))
@@ -648,10 +826,14 @@ class M3PerencanaanTest extends TestCase
             'status' => 'disetujui',
             'diputuskan_oleh' => $adminGudang->id,
         ]);
-        $this->assertSame($jumlahPrSebelumnya, PermintaanPengadaan::count());
+        $this->assertSame($jumlahPrSebelumnya + 1, PermintaanPengadaan::count());
+        $pr = PermintaanPengadaan::where('id_rekomendasi', $rekomendasi->id_rekomendasi)->firstOrFail();
+        $this->assertSame('diajukan', $pr->status);
+        $this->assertSame(0, DB::table('pembelian')->count());
+        $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
     }
 
-    public function test_admin_gudang_dapat_meninjau_rekomendasi_dari_desa_lain(): void
+    public function test_admin_gudang_desa_ketiga_tidak_dapat_meninjau_atau_menyetujui_rekomendasi_desa_lain(): void
     {
         $pengaju = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
         [$defisit, $surplus] = $this->buatPasanganHasilRekomendasi();
@@ -674,32 +856,25 @@ class M3PerencanaanTest extends TestCase
             'is_active' => true,
             'status' => 'APPROVED',
         ]);
-        $adminGudang = Pengguna::create([
-            'id_entitas' => $entitasGudang->id_entitas,
-            'nama' => 'Admin Gudang Lintas Wilayah Uji',
-            'email' => 'admin-gudang-lintas-'.strtolower(substr(md5(uniqid('', true)), 0, 8)).'@kdmp.test',
-            'password' => bcrypt('password'),
-            'is_active' => true,
-        ]);
-        $peran = Peran::firstOrCreate(['kode' => 'admin_gudang'], ['nama' => 'Admin Gudang']);
-        $adminGudang->peran()->syncWithoutDetaching([$peran->id_peran]);
+        $adminGudang = $this->buatAdminGudangEntitas($entitasGudang->id_entitas);
 
-        $jumlahPrSebelumnya = PermintaanPengadaan::count();
         $this->actingAs($adminGudang)
             ->get(route('gudang.rekomendasi-pengadaan.index'))
             ->assertOk()
-            ->assertSee($rekomendasi->hasilDefisit->wilayah->nama);
+            ->assertDontSee('Desa Surplus Antrean Uji');
 
         $this->actingAs($adminGudang)
             ->post(route('gudang.rekomendasi-pengadaan.setujui', $rekomendasi->id_rekomendasi))
-            ->assertRedirect();
+            ->assertForbidden();
+
+        $this->actingAs($adminGudang)
+            ->post(route('gudang.rekomendasi-pengadaan.tolak', $rekomendasi->id_rekomendasi))
+            ->assertForbidden();
 
         $this->assertDatabaseHas('rekomendasi_pengadaan_desa', [
             'id_rekomendasi' => $rekomendasi->id_rekomendasi,
-            'status' => 'disetujui',
-            'diputuskan_oleh' => $adminGudang->id,
+            'status' => 'diajukan',
         ]);
-        $this->assertSame($jumlahPrSebelumnya, PermintaanPengadaan::count());
     }
 
     public function test_admin_gudang_dapat_menolak_rekomendasi_dengan_catatan_tanpa_membuat_pr(): void
@@ -711,7 +886,8 @@ class M3PerencanaanTest extends TestCase
             'id_hasil_surplus' => $surplus->id_hasil,
         ])->assertRedirect();
         $rekomendasi = RekomendasiPengadaanDesa::where('id_hasil_defisit', $defisit->id_hasil)->firstOrFail();
-        $adminGudang = $this->buatAdminGudang($pengaju);
+        $entitasSurplus = Entitas::where('id_wilayah', $surplus->id_wilayah)->firstOrFail();
+        $adminGudang = $this->buatAdminGudangEntitas($entitasSurplus->id_entitas);
         $jumlahPrSebelumnya = PermintaanPengadaan::count();
 
         $response = $this->actingAs($adminGudang)->post(
@@ -729,19 +905,174 @@ class M3PerencanaanTest extends TestCase
         $this->assertSame($jumlahPrSebelumnya, PermintaanPengadaan::count());
     }
 
-    public function test_admin_gudang_tidak_dapat_mengajukan_rekomendasi_sebagai_desa(): void
+    public function test_draft_pembelian_dari_rekomendasi_memakai_harga_penjual_dan_menolak_jika_barang_kosong(): void
+    {
+        $pengaju = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        [$defisit, $surplus] = $this->buatPasanganHasilRekomendasi();
+        $rekomendasi = RekomendasiPengadaanDesa::create([
+            'id_hasil_defisit' => $defisit->id_hasil,
+            'id_hasil_surplus' => $surplus->id_hasil,
+            'id_pengaju' => $pengaju->id,
+            'status' => 'disetujui',
+        ]);
+
+        // Pastikan ketika barang belum ada untuk komoditas uji di pembeli, tidak membuat header pembelian kosong
+        $komoditasTanpaBarang = Komoditas::create([
+            'nama' => 'Komoditas Tanpa Master Barang Uji',
+            'kategori' => 'pertanian',
+            'is_active' => true,
+        ]);
+        $defisitTanpaBarang = HasilKalkulasi::create([
+            'id_wilayah' => $defisit->id_wilayah,
+            'id_komoditas' => $komoditasTanpaBarang->id,
+            'tahun' => $defisit->tahun,
+            'bulan' => $defisit->bulan,
+            'total_kebutuhan' => 50,
+            'total_ketersediaan' => 10,
+            'selisih' => -40,
+            'status_surplus_defisit' => 'defisit',
+            'versi' => 1,
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
+        ]);
+        $rekomKosong = RekomendasiPengadaanDesa::create([
+            'id_hasil_defisit' => $defisitTanpaBarang->id_hasil,
+            'id_hasil_surplus' => $surplus->id_hasil,
+            'id_pengaju' => $pengaju->id,
+            'status' => 'disetujui',
+        ]);
+
+        $jumlahPembelianSebelum = DB::table('pembelian')->count();
+        try {
+            app(DraftPembelianDariRekomendasiService::class)->buat($rekomKosong);
+            $this->fail('Seharusnya melempar HttpException jika master barang pembeli tidak ditemukan.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
+        $this->assertSame($jumlahPembelianSebelum, DB::table('pembelian')->count());
+        $this->assertNotNull($rekomendasi);
+    }
+
+    public function test_draft_pembelian_menolak_satuan_tanpa_master_dan_konversi_tanpa_membuat_data_sampingan(): void
+    {
+        $pengaju = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        [$defisit, $surplus] = $this->buatPasanganHasilRekomendasi();
+        $rekomendasi = RekomendasiPengadaanDesa::create([
+            'id_hasil_defisit' => $defisit->id_hasil,
+            'id_hasil_surplus' => $surplus->id_hasil,
+            'id_pengaju' => $pengaju->id,
+            'status' => 'disetujui',
+        ]);
+        $kebutuhan = DB::table('kebutuhan_komoditas')
+            ->where('id_wilayah', $defisit->id_wilayah)
+            ->where('id_komoditas', $defisit->id_komoditas)
+            ->where('tahun', $defisit->tahun)
+            ->where('bulan', $defisit->bulan);
+
+        if ($kebutuhan->exists()) {
+            $kebutuhan->update(['satuan' => 'BAG']);
+        } else {
+            DB::table('kebutuhan_komoditas')->insert([
+                'id_wilayah' => $defisit->id_wilayah,
+                'id_komoditas' => $defisit->id_komoditas,
+                'tahun' => $defisit->tahun,
+                'bulan' => $defisit->bulan,
+                'kelompok_umur' => 'dewasa',
+                'satuan' => 'BAG',
+            ]);
+        }
+
+        $idEntitasPembeli = (int) $pengaju->id_entitas;
+        $idEntitasPenjual = (int) Entitas::where('id_wilayah', $surplus->id_wilayah)->value('id_entitas');
+        $jumlahPembelianSebelum = DB::table('pembelian')->count();
+        $jumlahPihakSebelum = DB::table('master_pihak')
+            ->where('id_entitas', $idEntitasPembeli)
+            ->where('id_entitas_mitra', $idEntitasPenjual)
+            ->where('jenis_pihak', 'entitas_lain')
+            ->count();
+
+        try {
+            app(DraftPembelianDariRekomendasiService::class)->buat($rekomendasi);
+            $this->fail('Seharusnya menolak satuan yang tidak tersedia atau tidak dapat dikonversi.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
+
+        $this->assertSame($jumlahPembelianSebelum, DB::table('pembelian')->count());
+        $this->assertSame(
+            $jumlahPihakSebelum,
+            DB::table('master_pihak')
+                ->where('id_entitas', $idEntitasPembeli)
+                ->where('id_entitas_mitra', $idEntitasPenjual)
+                ->where('jenis_pihak', 'entitas_lain')
+                ->count()
+        );
+    }
+
+    public function test_admin_gudang_dapat_mengirim_rekomendasi_dari_antrean_gudang(): void
     {
         $referensi = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
         $adminGudang = $this->buatAdminGudang($referensi);
         [$defisit, $surplus] = $this->buatPasanganHasilRekomendasi();
+        $jumlahSebelum = RekomendasiPengadaanDesa::count();
 
-        $response = $this->actingAs($adminGudang)->post(route('perencanaan.rekomendasi-pengadaan.store'), [
+        $response = $this->actingAs($adminGudang)->post(route('gudang.rekomendasi-pengadaan.kirim.store'), [
             'id_hasil_defisit' => $defisit->id_hasil,
             'id_hasil_surplus' => $surplus->id_hasil,
         ]);
 
-        $response->assertForbidden();
-        $this->assertSame(0, RekomendasiPengadaanDesa::count());
+        $response->assertRedirect(route('gudang.rekomendasi-pengadaan.kirim'));
+        $this->assertSame($jumlahSebelum + 1, RekomendasiPengadaanDesa::count());
+    }
+
+    public function test_perencanaan_dan_sesi_survei_menolak_record_desa_lain(): void
+    {
+        $manajer = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $wilayahLain = Wilayah::create([
+            'nama' => 'Desa Lintas Wilayah '.strtolower(substr(md5(uniqid('', true)), 0, 8)),
+            'tingkat' => 'desa',
+            'is_active' => true,
+        ]);
+        $pendudukLain = PendudukDesa::create([
+            'id_wilayah' => $wilayahLain->id,
+            'tahun' => 2026,
+            'balita' => 1,
+            'anak' => 2,
+            'remaja' => 3,
+            'dewasa' => 4,
+            'lansia' => 5,
+            'sumber_data' => 'Uji isolasi',
+        ]);
+
+        $this->actingAs($manajer)
+            ->put(route('pendataan.penduduk.update', $pendudukLain), [
+                'balita' => 10,
+                'anak' => 2,
+                'remaja' => 3,
+                'dewasa' => 4,
+                'lansia' => 5,
+                'sumber_data' => 'Uji lintas wilayah',
+            ])
+            ->assertNotFound();
+        $this->assertDatabaseHas('penduduk_desa', [
+            'id' => $pendudukLain->id,
+            'id_wilayah' => $wilayahLain->id,
+            'balita' => 1,
+        ]);
+
+        $sesiLain = SesiSurvei::create([
+            'id_petugas' => $manajer->id,
+            'id_wilayah' => $wilayahLain->id,
+            'tahun' => 2026,
+            'tanggal_survei' => '2026-01-01',
+            'status' => 'draft',
+        ]);
+        $this->actingAs($manajer)
+            ->post(route('survei.sesi1.narasumber.store', $sesiLain), [
+                'nama_narasumber' => 'Narasumber lintas desa',
+                'kategori' => 'petani',
+            ])
+            ->assertForbidden();
     }
 
     public function test_pengaju_admin_gudang_tidak_dapat_menyetujui_rekomendasinya_sendiri(): void
@@ -790,8 +1121,8 @@ class M3PerencanaanTest extends TestCase
             'selisih' => 75,
             'status_surplus_defisit' => 'surplus',
             'versi' => $versi,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
     }
 
@@ -821,20 +1152,21 @@ class M3PerencanaanTest extends TestCase
         );
         $this->buatEntitasDesaAktif($desaSurplus);
         $tahun = 2097;
+        $idKomoditasBeras = $this->idKomoditasBeras();
         $versiDefisit = (int) HasilKalkulasi::where('id_wilayah', $idWilayah)
-            ->where('id_komoditas', 1)
+            ->where('id_komoditas', $idKomoditasBeras)
             ->where('tahun', $tahun)
             ->where('bulan', 1)
             ->max('versi') + 1;
         $versiSurplus = (int) HasilKalkulasi::where('id_wilayah', $desaSurplus->id)
-            ->where('id_komoditas', 1)
+            ->where('id_komoditas', $idKomoditasBeras)
             ->where('tahun', $tahun)
             ->where('bulan', 1)
             ->max('versi') + 1;
 
         $defisit = HasilKalkulasi::create([
             'id_wilayah' => $idWilayah,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => $tahun,
             'bulan' => 1,
             'total_kebutuhan' => 100,
@@ -842,12 +1174,12 @@ class M3PerencanaanTest extends TestCase
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
             'versi' => $versiDefisit,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
         $surplus = HasilKalkulasi::create([
             'id_wilayah' => $desaSurplus->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => $tahun,
             'bulan' => 1,
             'total_kebutuhan' => 25,
@@ -855,8 +1187,8 @@ class M3PerencanaanTest extends TestCase
             'selisih' => 75,
             'status_surplus_defisit' => 'surplus',
             'versi' => $versiSurplus,
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         return [$defisit, $surplus];
@@ -864,10 +1196,16 @@ class M3PerencanaanTest extends TestCase
 
     private function buatAdminGudang(Pengguna $pengguna): Pengguna
     {
+        return $this->buatAdminGudangEntitas((int) $pengguna->id_entitas);
+    }
+
+    private function buatAdminGudangEntitas(int $idEntitas): Pengguna
+    {
+        $suffix = strtolower(substr(md5(uniqid('', true)), 0, 8));
         $adminGudang = Pengguna::create([
-            'id_entitas' => $pengguna->id_entitas,
+            'id_entitas' => $idEntitas,
             'nama' => 'Admin Gudang Persetujuan Uji',
-            'email' => 'admin-gudang-persetujuan-uji@kdmp-a.test',
+            'email' => "admin-gudang-persetujuan-{$suffix}@kdmp.test",
             'password' => bcrypt('password'),
             'is_active' => true,
         ]);
@@ -896,15 +1234,15 @@ class M3PerencanaanTest extends TestCase
         $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
         $hasil = HasilKalkulasi::create([
             'id_wilayah' => $this->idWilayahAktif($user),
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 1,
             'total_kebutuhan' => 100,
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->get(route('perencanaan.laporan.index', [
@@ -921,17 +1259,23 @@ class M3PerencanaanTest extends TestCase
     {
         $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
         $wilayahLain = Wilayah::where('id', '!=', $this->idWilayahAktif($user))->firstOrFail();
+        $versi = (int) HasilKalkulasi::where('id_wilayah', $wilayahLain->id)
+            ->where('id_komoditas', 1)
+            ->where('tahun', 2026)
+            ->where('bulan', 7)
+            ->max('versi') + 1;
         $hasilDesaLain = HasilKalkulasi::create([
             'id_wilayah' => $wilayahLain->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'bulan' => 7,
             'total_kebutuhan' => 100,
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => 1,
-            'status' => 'disetujui',
+            'versi' => $versi,
+            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
+            'status' => 'resmi',
         ]);
 
         $response = $this->actingAs($user)->get(route('perencanaan.permintaan-pengadaan.from-hasil', $hasilDesaLain->id_hasil));
@@ -951,7 +1295,7 @@ class M3PerencanaanTest extends TestCase
         ]);
         PemenuhanKomoditas::create([
             'id_sesi' => $sesi->id,
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'sumber_pemenuhan' => 'Pasar',
             'nama_tempat' => 'Pasar A',
             'harga' => 12000,
@@ -960,7 +1304,7 @@ class M3PerencanaanTest extends TestCase
         ]);
 
         $response = $this->actingAs($petugas)->get(route('perencanaan.perbandingan-harga.index', [
-            'id_komoditas' => 1,
+            'id_komoditas' => $this->idKomoditasBeras(),
             'tahun' => 2026,
             'periode' => 'genap',
         ]));

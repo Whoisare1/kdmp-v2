@@ -82,6 +82,9 @@ class PotensiKomoditasController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $desaAktif = $this->desaAktif();
+        abort_unless($desaAktif, 403, 'Desa aktif belum tersedia.');
+
         $validated = $request->validate([
             'petani_id' => ['required', 'exists:petani,id'],
             'item_komoditas_id' => ['required', 'exists:item_komoditas,id'],
@@ -92,6 +95,7 @@ class PotensiKomoditasController extends Controller
             'total_nilai' => ['nullable', 'numeric', 'min:0'],
             'keterangan' => ['nullable', 'string'],
         ]);
+        Petani::where('id_wilayah', $desaAktif->id)->findOrFail($validated['petani_id']);
 
         $vol = (float) $validated['estimasi_volume_panen'];
         $hargaSatuan = isset($validated['harga_satuan']) ? (float) $validated['harga_satuan'] : 0;
@@ -108,13 +112,7 @@ class PotensiKomoditasController extends Controller
         $validated['harga_satuan'] = $hargaSatuan;
         $validated['total_nilai'] = $totalNilai;
 
-        // Standardisasi satuan otomatis
-        $item = ItemKomoditas::with('masterKomoditas.kategori')->find($validated['item_komoditas_id']);
-        $isEkraf = $item && (
-            str_contains(strtolower($item->masterKomoditas?->kategori?->kode ?? ''), 'ekraf') ||
-            str_contains(strtolower($item->masterKomoditas?->kategori?->nama ?? ''), 'ekraf')
-        );
-        $validated['satuan'] = $isEkraf ? 'unit' : 'kg';
+        $validated['satuan'] = trim($validated['satuan']);
 
         PotensiProduksiPetani::updateOrCreate(
             [
@@ -134,6 +132,10 @@ class PotensiKomoditasController extends Controller
     public function edit(PotensiProduksiPetani $potensi, Request $request): View
     {
         $desaAktif = $this->desaAktif();
+        abort_unless(
+            $desaAktif && (int) $potensi->petani?->id_wilayah === (int) $desaAktif->id,
+            404
+        );
         $potensi->load(['petani.wilayah', 'item.masterKomoditas.kategori']);
         $petaniList = $desaAktif ? Petani::where('id_wilayah', $desaAktif->id)->orderBy('nama_lengkap')->get() : Petani::orderBy('nama_lengkap')->get();
         $itemList = ItemKomoditas::with('masterKomoditas.kategori')->where('is_active', true)->orderBy('nama')->get();
@@ -151,6 +153,12 @@ class PotensiKomoditasController extends Controller
 
     public function update(Request $request, PotensiProduksiPetani $potensi): RedirectResponse
     {
+        $desaAktif = $this->desaAktif();
+        abort_unless(
+            $desaAktif && (int) $potensi->petani?->id_wilayah === (int) $desaAktif->id,
+            404
+        );
+
         $validated = $request->validate([
             'petani_id' => ['required', 'exists:petani,id'],
             'item_komoditas_id' => ['required', 'exists:item_komoditas,id'],
@@ -161,6 +169,7 @@ class PotensiKomoditasController extends Controller
             'total_nilai' => ['nullable', 'numeric', 'min:0'],
             'keterangan' => ['nullable', 'string'],
         ]);
+        Petani::where('id_wilayah', $desaAktif->id)->findOrFail($validated['petani_id']);
 
         $vol = (float) $validated['estimasi_volume_panen'];
         $hargaSatuan = isset($validated['harga_satuan']) ? (float) $validated['harga_satuan'] : 0;
@@ -177,12 +186,7 @@ class PotensiKomoditasController extends Controller
         $validated['harga_satuan'] = $hargaSatuan;
         $validated['total_nilai'] = $totalNilai;
 
-        $item = ItemKomoditas::with('masterKomoditas.kategori')->find($validated['item_komoditas_id']);
-        $isEkraf = $item && (
-            str_contains(strtolower($item->masterKomoditas?->kategori?->kode ?? ''), 'ekraf') ||
-            str_contains(strtolower($item->masterKomoditas?->kategori?->nama ?? ''), 'ekraf')
-        );
-        $validated['satuan'] = $isEkraf ? 'unit' : 'kg';
+        $validated['satuan'] = trim($validated['satuan']);
 
         $potensi->update($validated);
 
@@ -195,6 +199,12 @@ class PotensiKomoditasController extends Controller
 
     public function destroy(PotensiProduksiPetani $potensi): RedirectResponse
     {
+        $desaAktif = $this->desaAktif();
+        abort_unless(
+            $desaAktif && (int) $potensi->petani?->id_wilayah === (int) $desaAktif->id,
+            404
+        );
+
         $potensi->delete();
 
         return back()->with('success', 'Data komoditas produksi berhasil dihapus!');
