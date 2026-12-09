@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Pengguna;
 use App\Notifications\AppNotification;
+use App\Services\Gudang\StokMinimumNotificationService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -26,7 +27,7 @@ class CekStokMinimumNotifikasi extends Command
     /**
      * Execute the console command.
      */
-    public function handle(): int
+    public function handle(StokMinimumNotificationService $notifikasiPerencanaan): int
     {
         // Hitung qty tersedia per entitas per barang
         $qtyTersedia = DB::table('stok')
@@ -49,6 +50,7 @@ class CekStokMinimumNotifikasi extends Command
                 'bpk.id_entitas',
                 'bpk.id_barang',
                 'bpk.stok_minimum',
+                'bpk.stok_maksimum',
                 'mb.nama_barang',
                 'satuan.kode_satuan',
                 DB::raw('COALESCE(saldo.qty_tersedia, 0) AS qty_tersedia'),
@@ -76,8 +78,21 @@ class CekStokMinimumNotifikasi extends Command
             ->flip();
 
         $count = 0;
+        $countPerencanaan = 0;
 
         foreach ($barangMenipis as $barang) {
+            $countPerencanaan += $notifikasiPerencanaan->kirimKePerencanaan(
+                entitasId: (int) $barang->id_entitas,
+                barangId: (int) $barang->id_barang,
+                namaBarang: $barang->nama_barang,
+                kodeSatuan: $barang->kode_satuan,
+                qtyTersedia: (string) $barang->qty_tersedia,
+                stokMinimum: (string) $barang->stok_minimum,
+                stokMaksimum: $barang->stok_maksimum === null
+                    ? null
+                    : (string) $barang->stok_maksimum,
+            );
+
             // Ambil semua pengguna admin_gudang di entitas yang sama
             $penerima = Pengguna::query()
                 ->join('pengguna_peran', 'pengguna_peran.id_pengguna', '=', 'pengguna.id')
@@ -111,7 +126,7 @@ class CekStokMinimumNotifikasi extends Command
             }
         }
 
-        $this->info("Dikirim {$count} notifikasi stok minimum.");
+        $this->info("Dikirim {$count} notifikasi Gudang dan {$countPerencanaan} notifikasi Perencanaan.");
 
         return self::SUCCESS;
     }
