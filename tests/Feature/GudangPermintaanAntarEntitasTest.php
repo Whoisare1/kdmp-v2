@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Pengguna;
+use App\Models\Peran;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -70,6 +71,12 @@ class GudangPermintaanAntarEntitasTest extends TestCase
             'password' => 'password',
             'is_active' => true,
         ]);
+        $peranGudang = Peran::query()->firstOrCreate(
+            ['kode' => 'admin_gudang'],
+            ['nama' => 'Admin Gudang'],
+        );
+        $this->pengaju->peran()->attach($peranGudang->id_peran);
+        $this->penerima->peran()->attach($peranGudang->id_peran);
 
         $this->idPermintaan = DB::table('permintaan_antar_entitas_gudang')->insertGetId([
             'id_entitas_pengaju' => $idEntitasPengaju,
@@ -83,6 +90,8 @@ class GudangPermintaanAntarEntitasTest extends TestCase
             'qty_rekomendasi' => 10,
             'satuan' => 'KG',
             'status' => 'terkirim',
+            'id_persetujuan_pengaju' => $this->pengaju->id,
+            'tgl_persetujuan_pengaju' => now(),
             'created_by' => $this->pengaju->id,
             'created_at' => now(),
             'updated_at' => now(),
@@ -103,6 +112,8 @@ class GudangPermintaanAntarEntitasTest extends TestCase
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
             'id_permintaan_gudang' => $this->idPermintaan,
             'status' => 'disetujui',
+            'id_persetujuan_pengaju' => $this->pengaju->id,
+            'id_persetujuan_penerima' => $this->penerima->id,
         ]);
         $this->assertSame($jumlahBarisStokSebelum, DB::table('stok')->count());
     }
@@ -121,6 +132,27 @@ class GudangPermintaanAntarEntitasTest extends TestCase
         ]);
     }
 
+    public function test_pengguna_tanpa_peran_admin_gudang_tetap_ditolak_middleware(): void
+    {
+        $tanpaPeran = Pengguna::query()->create([
+            'id_entitas' => $this->penerima->id_entitas,
+            'nama' => 'Pengguna Tanpa Peran Gudang',
+            'email' => 'tanpa-peran-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'password',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($tanpaPeran)
+            ->get(route('gudang.pencocokan-surplus-defisit.index'))
+            ->assertForbidden();
+
+        $this->actingAs($tanpaPeran)
+            ->patch(route('gudang.permintaan-antar-entitas.respond', $this->idPermintaan), [
+                'status' => 'disetujui',
+            ])
+            ->assertForbidden();
+    }
+
     public function test_status_yang_tidak_dikenal_ditolak(): void
     {
         $response = $this->actingAs($this->penerima)
@@ -135,29 +167,20 @@ class GudangPermintaanAntarEntitasTest extends TestCase
         ]);
     }
 
-    public function test_filter_status_membatasi_riwayat_permintaan(): void
+    public function test_daftar_permintaan_hanya_menampilkan_permintaan_yang_melibatkan_entitas_aktif(): void
     {
         DB::table('permintaan_antar_entitas_gudang')
             ->where('id_permintaan_gudang', $this->idPermintaan)
             ->update(['status' => 'ditolak']);
 
         $menunggu = $this->actingAs($this->pengaju)
-            ->get(route('gudang.pencocokan-surplus-defisit.index', [
-                'status_permintaan' => 'terkirim',
-                'tahun' => now()->year,
-                'bulan' => now()->month,
-            ]));
+            ->get(route('gudang.pencocokan-surplus-defisit.index'));
         $menunggu->assertOk();
-        $menunggu->assertSee('Tidak ada permintaan dengan status Terkirim.');
-        $menunggu->assertDontSee('Beras Dummy');
+        $menunggu->assertSee('Beras Dummy');
 
-        $ditolak = $this->get(route('gudang.pencocokan-surplus-defisit.index', [
-            'status_permintaan' => 'ditolak',
-            'tahun' => now()->year,
-            'bulan' => now()->month,
-        ]));
-        $ditolak->assertOk();
-        $ditolak->assertSee('Beras Dummy');
-        $ditolak->assertSee('Ditolak');
+        $penerima = $this->actingAs($this->penerima)
+            ->get(route('gudang.pencocokan-surplus-defisit.index'));
+        $penerima->assertOk();
+        $penerima->assertSee('Beras Dummy');
     }
 }

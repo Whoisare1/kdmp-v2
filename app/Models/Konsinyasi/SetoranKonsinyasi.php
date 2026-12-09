@@ -2,6 +2,7 @@
 
 namespace App\Models\Konsinyasi;
 
+use App\Models\Master\KasBank;
 use App\Models\Tenant\Entitas;
 use Illuminate\Database\Eloquent\Model;
 
@@ -30,6 +31,18 @@ class SetoranKonsinyasi extends Model
     public function koperasiPenerimaDana()
     {
         return $this->belongsTo(Entitas::class, 'id_entitas_penerima_dana', 'id_entitas');
+    }
+
+    public function kasBankPenyetor()
+    {
+        return $this->belongsTo(KasBank::class, 'id_kas_bank_penyetor', 'id_kas_bank')
+            ->withoutGlobalScopes();
+    }
+
+    public function kasBankPenerima()
+    {
+        return $this->belongsTo(KasBank::class, 'id_kas_bank_penerima', 'id_kas_bank')
+            ->withoutGlobalScopes();
     }
 }
 

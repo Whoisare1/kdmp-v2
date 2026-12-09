@@ -4,8 +4,8 @@
             <p class="text-sm font-medium text-padi-700">Persetujuan dan tindak lanjut</p>
             <h1 class="mt-1 text-2xl font-semibold text-ink-900">Permintaan Antar-Desa</h1>
             <p class="mt-2 max-w-3xl text-sm text-ink-600">
-                Gudang mengelola persetujuan permintaan masuk dan keluar. Setelah kedua entitas menyetujui,
-                rekomendasi dapat dilempar ke daftar Penjualan atau Pembelian. Transaksi tetap dibuat oleh modul terkait.
+                Pengiriman mencatat persetujuan pengaju. Hanya entitas penerima yang dapat menyetujui atau menolak.
+                Setelah disetujui, rekomendasi dapat dilempar ke daftar Penjualan atau Pembelian; stok fisik belum berubah.
             </p>
         </div>
 
@@ -82,12 +82,12 @@
                                         @elseif ($masuk->status === 'kadaluarsa')
                                             <span class="text-xs font-semibold text-ink-500">Kedaluwarsa</span>
                                         @elseif ($siapDilempar)
-                                            <span class="text-xs font-semibold text-emerald-700">Disetujui kedua entitas</span>
+                                            <span class="text-xs font-semibold text-emerald-700">Disetujui penerima</span>
                                         @elseif ($masuk->status === 'disetujui')
                                             <span class="text-xs font-semibold text-amber-700">Persetujuan lama belum tercatat lengkap</span>
                                         @elseif ($masuk->status === 'terkirim')
                                             <span class="text-xs font-semibold text-amber-700">
-                                                Persetujuan {{ ($masuk->tgl_persetujuan_pengaju ? 1 : 0) + ($masuk->tgl_persetujuan_penerima ? 1 : 0) }}/2
+                                                Persetujuan pengaju tercatat; menunggu keputusan penerima
                                             </span>
                                         @else
                                             <span class="text-xs font-semibold text-ink-500">{{ $masuk->status }}</span>
@@ -120,9 +120,9 @@
                                                 </form>
                                             </div>
                                         @elseif ($masuk->status === 'terkirim')
-                                            <span class="text-xs text-amber-700">Persetujuan Gudang tercatat; menunggu desa pengirim.</span>
+                                            <span class="text-xs text-amber-700">Menunggu keputusan dari entitas penerima.</span>
                                         @elseif ($masuk->status === 'disetujui')
-                                            <span class="text-xs text-amber-700">Persetujuan ulang kedua entitas diperlukan sebelum rekomendasi dapat dilempar.</span>
+                                            <span class="text-xs text-amber-700">Permintaan lama perlu diajukan ulang oleh pengirim.</span>
                                         @else
                                             <span class="text-xs text-ink-400">—</span>
                                         @endif
@@ -190,12 +190,12 @@
                                         @elseif ($keluar->status === 'kadaluarsa')
                                             <span class="text-xs font-semibold text-ink-500">Kedaluwarsa</span>
                                         @elseif ($siapDilempar)
-                                            <span class="text-xs font-semibold text-emerald-700">Disetujui kedua entitas</span>
+                                            <span class="text-xs font-semibold text-emerald-700">Disetujui penerima</span>
                                         @elseif ($keluar->status === 'disetujui')
                                             <span class="text-xs font-semibold text-amber-700">Persetujuan lama belum tercatat lengkap</span>
                                         @elseif ($keluar->status === 'terkirim')
                                             <span class="text-xs font-semibold text-amber-700">
-                                                Persetujuan {{ ($keluar->tgl_persetujuan_pengaju ? 1 : 0) + ($keluar->tgl_persetujuan_penerima ? 1 : 0) }}/2
+                                                Persetujuan pengaju tercatat; menunggu keputusan penerima
                                             </span>
                                         @else
                                             <span class="text-xs font-semibold text-ink-500">{{ $keluar->status }}</span>
@@ -212,25 +212,10 @@
                                             </form>
                                         @elseif ($keluar->status === 'dilempar')
                                             <span class="text-xs text-emerald-700">Menunggu tindak lanjut transaksi.</span>
-                                        @elseif ($keluar->status === 'terkirim' && $keluar->tgl_persetujuan_pengaju === null)
-                                            <div class="flex items-center justify-end gap-1.5">
-                                                <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.respond', $keluar->id_permintaan_gudang) }}" class="inline">
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    <input type="hidden" name="status" value="disetujui">
-                                                    <button type="submit" class="rounded-sm bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800">Setujui</button>
-                                                </form>
-                                                <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.respond', $keluar->id_permintaan_gudang) }}" class="inline">
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    <input type="hidden" name="status" value="ditolak">
-                                                    <button type="submit" class="rounded-sm border border-paper-300 bg-white px-3 py-1 text-xs font-semibold text-ink-700 hover:border-ink-500">Tolak</button>
-                                                </form>
-                                            </div>
                                         @elseif ($keluar->status === 'terkirim')
-                                            <span class="text-xs text-amber-700">Persetujuan Gudang tercatat; menunggu desa tujuan.</span>
+                                            <span class="text-xs text-amber-700">Dikirim; menunggu keputusan entitas penerima.</span>
                                         @elseif ($keluar->status === 'disetujui')
-                                            <span class="text-xs text-amber-700">Persetujuan ulang kedua entitas diperlukan sebelum rekomendasi dapat dilempar.</span>
+                                            <span class="text-xs text-amber-700">Permintaan lama perlu diajukan ulang oleh pengirim.</span>
                                         @else
                                             <span class="text-xs text-ink-400">—</span>
                                         @endif

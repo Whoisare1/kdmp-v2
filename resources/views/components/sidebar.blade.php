@@ -47,7 +47,7 @@
                 ['label' => 'Standar AKG', 'route' => 'perencanaan.standar-kebutuhan.index', 'match' => 'perencanaan.standar-kebutuhan.*'],
                 ['label' => 'Kalkulasi Kebutuhan Desa', 'route' => 'perencanaan.kebutuhan-komoditas.index', 'match' => 'perencanaan.kebutuhan-komoditas.*,perencanaan.neraca-komoditas.*'],
                 ['label' => 'Report Surplus & Defisit', 'route' => 'perencanaan.laporan.index', 'match' => 'perencanaan.laporan.*'],
-                ['label' => 'Rekomendasi Pengadaan Antar-Desa', 'route' => 'perencanaan.rekomendasi-pengadaan.index', 'match' => 'perencanaan.rekomendasi-pengadaan.index,perencanaan.rekomendasi-pengadaan.store'],
+                ['label' => 'Pencocokan Surplus-Defisit', 'route' => 'perencanaan.rekomendasi-pengadaan.index', 'match' => 'perencanaan.rekomendasi-pengadaan.index'],
             ]
         ],
         [
@@ -58,7 +58,7 @@
             'items' => [
                 ['label' => 'Dashboard Gudang', 'route' => 'gudang.index', 'match' => 'gudang.index'],
                 ['label' => 'Pencocokan Surplus-Defisit', 'route' => 'gudang.pencocokan-surplus-defisit.index', 'match' => 'gudang.pencocokan-surplus-defisit.*'],
-                ['label' => 'Persetujuan Rekomendasi', 'route' => 'gudang.rekomendasi-pengadaan.index', 'match' => 'gudang.rekomendasi-pengadaan.*', 'roles' => ['admin_gudang'], 'required_role' => 'admin_gudang'],
+                ['label' => 'Permintaan Pengadaan', 'route' => 'gudang.permintaan-pengadaan.index', 'match' => 'gudang.permintaan-pengadaan.*'],
                 ['label' => 'Posisi Stok', 'route' => 'gudang.stok.index', 'match' => 'gudang.stok.*'],
                 ['label' => 'Stok Minimum & Batch', 'route' => 'master.barang.stok-minimum.index', 'match' => 'master.barang.stok-minimum.*'],
                 ['label' => 'Penerimaan', 'route' => 'gudang.penerimaan.index', 'match' => 'gudang.penerimaan.*'],
@@ -88,6 +88,7 @@
             'items' => [
                 ['label' => 'Pengiriman', 'route' => 'konsinyasi.pengiriman.index', 'match' => 'konsinyasi.pengiriman.*'],
                 ['label' => 'Stok Konsinyasi', 'route' => 'konsinyasi.stok.index', 'match' => 'konsinyasi.stok.*'],
+                ['label' => 'Susut Konsinyasi', 'route' => 'konsinyasi.susut.index', 'match' => 'konsinyasi.susut.*'],
                 ['label' => 'Retur Konsinyasi', 'route' => 'konsinyasi.retur.index', 'match' => 'konsinyasi.retur.*'],
                 ['label' => 'Rekonsiliasi', 'route' => 'konsinyasi.rekonsiliasi.index', 'match' => 'konsinyasi.rekonsiliasi.*'],
                 ['label' => 'Setoran', 'route' => 'konsinyasi.setoran.index', 'match' => 'konsinyasi.setoran.*'],

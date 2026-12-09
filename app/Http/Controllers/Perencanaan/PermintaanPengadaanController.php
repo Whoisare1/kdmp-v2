@@ -4,13 +4,15 @@ namespace App\Http\Controllers\Perencanaan;
 
 use App\Http\Controllers\Concerns\ModuleCrudController;
 use App\Http\Controllers\Concerns\ResolvesWilayahAktif;
+use App\Models\Gudang\PermintaanAntarEntitas;
 use App\Models\Master\Barang;
 use App\Models\Master\Gudang;
 use App\Models\Master\Komoditas;
 use App\Models\Master\UnitUsaha;
+use App\Models\Pengguna;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\PermintaanPengadaan;
-use App\Models\Perencanaan\RekomendasiPengadaanDesa;
+use App\Notifications\AppNotification;
 use App\Rules\TenantOwnershipRule;
 use App\Services\Perencanaan\PerbandinganHargaService;
 use App\Support\Perencanaan\PeriodeKalkulasi;
@@ -18,6 +20,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PermintaanPengadaanController extends ModuleCrudController
@@ -41,6 +44,7 @@ class PermintaanPengadaanController extends ModuleCrudController
 
     public function index(Request $request): View
     {
+        $entitasId = $this->entitasAktifId();
         $idWilayah = $this->wilayahAktifId();
 
         $hasilWilayahSendiri = HasilKalkulasi::query()
@@ -94,18 +98,32 @@ class PermintaanPengadaanController extends ModuleCrudController
                 )->values(),
             ];
         });
-        $rekomendasiTerkini = collect();
+        $permintaanTerkini = collect();
         if ($calonPerencanaan->isNotEmpty()) {
-            $rekomendasiTerkini = RekomendasiPengadaanDesa::query()
-                ->where(function ($query) use ($calonPerencanaan): void {
-                    $idHasilSendiri = $calonPerencanaan->pluck('hasil')->map->id_hasil;
-                    $query->whereIn('id_hasil_defisit', $idHasilSendiri)
-                        ->orWhereIn('id_hasil_surplus', $idHasilSendiri);
+            $idHasilSendiri = $calonPerencanaan->pluck('hasil')->map(
+                fn (HasilKalkulasi $hasil): int => (int) $hasil->id_hasil
+            )->unique()->values();
+            $permintaanTerkini = PermintaanAntarEntitas::query()
+                ->where(function ($query) use ($idHasilSendiri): void {
+                    $query->whereIn('id_hasil_pengaju', $idHasilSendiri)
+                        ->orWhereIn('id_hasil_penerima', $idHasilSendiri);
                 })
-                ->latest('id_rekomendasi')
+                ->latest('id_permintaan_gudang')
                 ->get()
-                ->unique(fn (RekomendasiPengadaanDesa $item): string => $item->id_hasil_defisit.'|'.$item->id_hasil_surplus)
-                ->keyBy(fn (RekomendasiPengadaanDesa $item): string => $item->id_hasil_defisit.'|'.$item->id_hasil_surplus);
+                ->unique(fn (PermintaanAntarEntitas $item): string => min(
+                    (int) $item->id_hasil_pengaju,
+                    (int) $item->id_hasil_penerima,
+                ).'|'.max(
+                    (int) $item->id_hasil_pengaju,
+                    (int) $item->id_hasil_penerima,
+                ))
+                ->keyBy(fn (PermintaanAntarEntitas $item): string => min(
+                    (int) $item->id_hasil_pengaju,
+                    (int) $item->id_hasil_penerima,
+                ).'|'.max(
+                    (int) $item->id_hasil_pengaju,
+                    (int) $item->id_hasil_penerima,
+                ));
         }
         $kategoriSektor = Komoditas::query()
             ->where('is_active', true)
@@ -137,7 +155,13 @@ class PermintaanPengadaanController extends ModuleCrudController
         return view('perencanaan.permintaan-pengadaan.index', [
             'title' => 'Rekomendasi Pengadaan Desa',
             'calonPerencanaanSektor' => $calonPerencanaanSektor,
-            'rekomendasiTerkini' => $rekomendasiTerkini,
+            'permintaanTerkini' => $permintaanTerkini,
+            'permintaanPengadaan' => PermintaanPengadaan::query()
+                ->with(['detail.barang', 'gudang'])
+                ->where('id_entitas', $entitasId)
+                ->latest('id_permintaan')
+                ->limit(10)
+                ->get(),
             'wilayahAktif' => $hasilWilayahSendiri->first()?->wilayah,
         ]);
     }
@@ -159,49 +183,28 @@ class PermintaanPengadaanController extends ModuleCrudController
         ]);
     }
 
-    /**
-     * Setujui draft Permintaan Pengadaan (PR).
-     */
-    public function setujui(int|string $id): RedirectResponse
+    public function ajukan(int|string $id): RedirectResponse
     {
-        $user = auth()->user();
-        $item = PermintaanPengadaan::findOrFail($id);
+        $entitasId = $this->entitasAktifId();
 
-        if ($user && $user->id_entitas !== null && (int) $item->id_entitas !== (int) $user->id_entitas) {
-            abort(403, 'Akses ditolak: Permintaan pengadaan milik koperasi lain.');
-        }
+        DB::transaction(function () use ($id, $entitasId): void {
+            $item = PermintaanPengadaan::query()
+                ->where('id_entitas', $entitasId)
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $item->update([
-            'status' => 'disetujui',
-            'approved_by' => $user?->id,
-            'approved_at' => now(),
-        ]);
+            if ($item->status !== 'draft') {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya PR berstatus draft yang dapat diajukan ke Gudang.',
+                ]);
+            }
 
-        return back()->with('status', "Permintaan Pengadaan {$item->kode_permintaan} berhasil disetujui.");
-    }
+            $item->update(['status' => 'diajukan']);
+            $this->kirimNotifikasiKeGudang($item);
+        });
 
-    /**
-     * Tolak Permintaan Pengadaan.
-     */
-    public function tolak(Request $request, int|string $id): RedirectResponse
-    {
-        $user = auth()->user();
-        $item = PermintaanPengadaan::findOrFail($id);
-
-        if ($user && $user->id_entitas !== null && (int) $item->id_entitas !== (int) $user->id_entitas) {
-            abort(403, 'Akses ditolak: Permintaan pengadaan milik koperasi lain.');
-        }
-
-        $alasan = $request->input('catatan') ?? $request->input('alasan');
-
-        $item->update([
-            'status' => 'ditolak',
-            'catatan' => $alasan ? ($item->catatan ? $item->catatan . ' | Ditolak: ' . $alasan : 'Ditolak: ' . $alasan) : ($item->catatan ?: 'Ditolak oleh pengelola.'),
-            'approved_by' => $user?->id,
-            'approved_at' => now(),
-        ]);
-
-        return back()->with('status', "Permintaan Pengadaan {$item->kode_permintaan} berhasil ditolak.");
+        return redirect()->route($this->routeBase.'.show', $id)
+            ->with('status', 'PR berhasil diajukan ke Gudang untuk ditinjau.');
     }
 
     /**
@@ -209,11 +212,14 @@ class PermintaanPengadaanController extends ModuleCrudController
      */
     public function kembalikanKeDraft(int|string $id): RedirectResponse
     {
-        $user = auth()->user();
-        $item = PermintaanPengadaan::findOrFail($id);
+        $item = PermintaanPengadaan::query()
+            ->where('id_entitas', $this->entitasAktifId())
+            ->findOrFail($id);
 
-        if ($user && $user->id_entitas !== null && (int) $item->id_entitas !== (int) $user->id_entitas) {
-            abort(403, 'Akses ditolak: Permintaan pengadaan milik koperasi lain.');
+        if ($item->status !== 'ditolak') {
+            throw ValidationException::withMessages([
+                'status' => 'Hanya PR yang ditolak Gudang yang dapat dikembalikan ke draft.',
+            ]);
         }
 
         $item->update([
@@ -290,12 +296,14 @@ class PermintaanPengadaanController extends ModuleCrudController
     public function store(Request $request): RedirectResponse
     {
         $hargaService = app(PerbandinganHargaService::class);
+        $request->merge(['aksi' => $request->input('aksi', 'draft')]);
         $validated = $request->validate([
             'id_hasil' => ['required', 'integer', 'exists:hasil_kalkulasi,id_hasil'],
             'id_barang' => ['required', 'integer', 'exists:master_barang,id_barang'],
             'id_gudang' => ['required', 'integer', new TenantOwnershipRule('gudang', 'id_gudang')],
             'tgl_pengajuan' => ['required', 'date'],
             'catatan' => ['nullable', 'string', 'max:5000'],
+            'aksi' => ['required', 'in:draft,ajukan'],
         ]);
         $hasil = HasilKalkulasi::with('komoditas')->findOrFail((int) $validated['id_hasil']);
         $this->assertHasilBisaDiproses($hasil);
@@ -345,9 +353,8 @@ class PermintaanPengadaanController extends ModuleCrudController
         $harga = $comparison['lowest'] ?? 0;
         $total = $jumlah * $harga;
 
-        $isSetujui = $request->input('aksi') === 'setujui';
-
-        DB::transaction(function () use ($validated, $entitasId, $hasil, $barang, $gudang, $jumlah, $harga, $total, $unitUsahaId, $isSetujui): void {
+        $aksi = $validated['aksi'] ?? 'draft';
+        $permintaan = DB::transaction(function () use ($validated, $entitasId, $hasil, $barang, $gudang, $jumlah, $harga, $total, $unitUsahaId, $aksi): PermintaanPengadaan {
             $pr = PermintaanPengadaan::create([
                 'id_entitas' => $entitasId,
                 'kode_permintaan' => PermintaanPengadaan::generateKode((int) $entitasId),
@@ -355,11 +362,11 @@ class PermintaanPengadaanController extends ModuleCrudController
                 'id_unit_usaha' => $unitUsahaId,
                 'id_gudang' => $gudang->id_gudang,
                 'total_nilai' => $total,
-                'status' => $isSetujui ? 'disetujui' : 'draft',
+                'status' => $aksi === 'ajukan' ? 'diajukan' : 'draft',
                 'catatan' => $validated['catatan'] ?? null,
                 'created_by' => auth()->id(),
-                'approved_by' => $isSetujui ? auth()->id() : null,
-                'approved_at' => $isSetujui ? now() : null,
+                'approved_by' => null,
+                'approved_at' => null,
             ]);
             $pr->detail()->create([
                 'id_barang' => $barang->id_barang,
@@ -369,13 +376,46 @@ class PermintaanPengadaanController extends ModuleCrudController
                 'subtotal' => $total,
             ]);
 
+            if ($aksi === 'ajukan') {
+                $this->kirimNotifikasiKeGudang($pr);
+            }
+
+            return $pr;
         });
 
-        $statusMsg = $isSetujui
-            ? 'Permintaan Pengadaan berhasil dibuat dan langsung disetujui.'
+        $statusMsg = $aksi === 'ajukan'
+            ? 'PR berhasil diajukan ke Gudang untuk ditinjau.'
             : 'Draft PR berhasil disimpan.';
 
-        return redirect()->route($this->routeBase . '.index')->with('status', $statusMsg);
+        return redirect()->route($this->routeBase.'.show', $permintaan->id_permintaan)->with('status', $statusMsg);
+    }
+
+    private function kirimNotifikasiKeGudang(PermintaanPengadaan $permintaan): void
+    {
+        $penerima = Pengguna::query()
+            ->where('id_entitas', $permintaan->id_entitas)
+            ->where('is_active', true)
+            ->whereHas('peran', fn ($query) => $query->whereIn('kode', ['admin_gudang', 'manajer']))
+            ->get();
+
+        if ($penerima->isEmpty()) {
+            throw ValidationException::withMessages([
+                'status' => 'Tidak ada petugas Gudang aktif pada entitas ini untuk menerima pengajuan PR.',
+            ]);
+        }
+
+        $notifikasi = new AppNotification(
+            title: "PR {$permintaan->kode_permintaan} menunggu tinjauan Gudang",
+            message: 'Perencanaan mengajukan permintaan pengadaan. Periksa stok dan tindak lanjuti PR ini.',
+            url: route('gudang.permintaan-pengadaan.show', $permintaan->id_permintaan),
+            data: [
+                'type' => 'permintaan_pengadaan_diajukan',
+                'id_entitas' => (int) $permintaan->id_entitas,
+                'id_permintaan' => (int) $permintaan->id_permintaan,
+            ],
+        );
+
+        $penerima->each(fn (Pengguna $pengguna) => $pengguna->notify($notifikasi));
     }
 
     private function assertHasilBisaDiproses(HasilKalkulasi $hasil): void

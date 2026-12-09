@@ -8,7 +8,9 @@ use App\Models\Master\Gudang;
 use App\Models\Master\Pihak;
 use App\Models\Konsinyasi\PengirimanKonsinyasi;
 use App\Models\Konsinyasi\PengirimanKonsinyasiDetail;
+use App\Models\Pengguna;
 use App\Models\Tenant\Entitas;
+use App\Notifications\AppNotification;
 use App\Services\KonsinyasiService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
@@ -78,10 +80,16 @@ class PengirimanKonsinyasiController extends ModuleCrudController
 
     public function edit(int|string $id): View
     {
+        $entitasId = $this->entitasAktifId();
         $item = PengirimanKonsinyasi::query()
+            ->where(function ($query) use ($entitasId): void {
+                $query->where('id_entitas_pemilik', $entitasId)
+                    ->orWhere('id_entitas_penerima', $entitasId);
+            })
             ->with('detail')
             ->findOrFail($id);
 
+        abort_unless($this->bolehPosting($item, $entitasId), 403);
         abort_if($item->status_posting === 'T', 403, 'Pengiriman yang sudah diposting tidak dapat diubah.');
 
         return view('konsinyasi.pengiriman.create', $this->formOptions() + [
@@ -155,14 +163,21 @@ class PengirimanKonsinyasiController extends ModuleCrudController
 
     public function update(Request $request, int|string $id): RedirectResponse
     {
+        $entitasId = $this->entitasAktifId();
         $data = $this->validateData($request, (int) $id);
         $this->validateOwnership($data);
 
-        $updated = DB::transaction(function () use ($data, $id): bool {
+        $updated = DB::transaction(function () use ($data, $id, $entitasId): bool {
             $kiriman = PengirimanKonsinyasi::query()
+                ->where(function ($query) use ($entitasId): void {
+                    $query->where('id_entitas_pemilik', $entitasId)
+                        ->orWhere('id_entitas_penerima', $entitasId);
+                })
                 ->whereKey($id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            abort_unless($this->bolehPosting($kiriman, $entitasId), 403);
 
             if ($kiriman->status_posting === 'T') {
                 return false;
@@ -235,6 +250,16 @@ class PengirimanKonsinyasiController extends ModuleCrudController
 
     private function validateOwnership(array $data): void
     {
+        $entitasId = $this->entitasAktifId();
+        $entitasWajib = $data['jenis_pemilik'] === 'entitas'
+            ? (int) ($data['id_entitas_pemilik'] ?? 0)
+            : (int) ($data['id_entitas_penerima'] ?? 0);
+        if ($entitasWajib !== $entitasId) {
+            throw ValidationException::withMessages([
+                $data['jenis_pemilik'] === 'entitas' ? 'id_entitas_pemilik' : 'id_entitas_penerima' => 'Entitas pengirim/pencatat harus sesuai dengan entitas aktif.',
+            ]);
+        }
+
         $gudangTujuan = Gudang::query()
             ->withoutGlobalScopes()
             ->where('id_gudang', $data['id_gudang_tujuan'])
@@ -335,9 +360,49 @@ class PengirimanKonsinyasiController extends ModuleCrudController
         }
 
         if (! $berhasil) {
+            $this->kirimNotifikasiPengiriman(
+                entitasId: $entitasId,
+                notifikasi: new AppNotification(
+                    title: "Pengiriman Menunggu Stok: {$kiriman->kode_kiriman}",
+                    message: "Pengiriman konsinyasi {$kiriman->kode_kiriman} belum dapat diposting karena stok tersedia belum mencukupi.",
+                    url: route('konsinyasi.pengiriman.show', $kiriman->id_kiriman),
+                    data: [
+                        'type' => 'konsinyasi_menunggu_stok',
+                        'id_entitas' => $entitasId,
+                        'id_kiriman' => (int) $kiriman->id_kiriman,
+                    ],
+                ),
+            );
+
             return redirect()
                 ->route('konsinyasi.pengiriman.show', $id)
                 ->with('warning', 'Pengiriman tercatat, tetapi menunggu stok mencukupi. Stok dan jurnal belum berubah.');
+        }
+
+        $kirimanTerbaru = PengirimanKonsinyasi::query()
+            ->with('koperasiPemilik')
+            ->find($id);
+
+        if (
+            $kirimanTerbaru
+            && $kirimanTerbaru->jenis_pemilik === 'entitas'
+            && $kirimanTerbaru->status === 'dikirim'
+            && $kirimanTerbaru->id_entitas_penerima
+        ) {
+            $namaPemilik = $kirimanTerbaru->koperasiPemilik?->nama_entitas ?? 'Desa pemilik';
+            $this->kirimNotifikasiPengiriman(
+                entitasId: (int) $kirimanTerbaru->id_entitas_penerima,
+                notifikasi: new AppNotification(
+                    title: "Kiriman Konsinyasi Masuk: {$kirimanTerbaru->kode_kiriman}",
+                    message: "{$namaPemilik} mengirim barang titipan ({$kirimanTerbaru->kode_kiriman}). Konfirmasi penerimaan setelah barang tiba di gudang.",
+                    url: route('konsinyasi.pengiriman.show', $kirimanTerbaru->id_kiriman),
+                    data: [
+                        'type' => 'konsinyasi_kiriman_masuk',
+                        'id_entitas' => (int) $kirimanTerbaru->id_entitas_penerima,
+                        'id_kiriman' => (int) $kirimanTerbaru->id_kiriman,
+                    ],
+                ),
+            );
         }
 
         return redirect()
@@ -382,6 +447,29 @@ class PengirimanKonsinyasiController extends ModuleCrudController
             return true;
         });
 
+        if ($diterima) {
+            $kirimanTerbaru = PengirimanKonsinyasi::query()
+                ->with('koperasiPenerima')
+                ->find($id);
+
+            if ($kirimanTerbaru && $kirimanTerbaru->id_entitas_pemilik) {
+                $namaPenerima = $kirimanTerbaru->koperasiPenerima?->nama_entitas ?? 'Desa penerima';
+                $this->kirimNotifikasiPengiriman(
+                    entitasId: (int) $kirimanTerbaru->id_entitas_pemilik,
+                    notifikasi: new AppNotification(
+                        title: "Kiriman Diterima: {$kirimanTerbaru->kode_kiriman}",
+                        message: "{$namaPenerima} mengonfirmasi bahwa barang pada pengiriman {$kirimanTerbaru->kode_kiriman} telah diterima.",
+                        url: route('konsinyasi.pengiriman.show', $kirimanTerbaru->id_kiriman),
+                        data: [
+                            'type' => 'konsinyasi_kiriman_diterima',
+                            'id_entitas' => (int) $kirimanTerbaru->id_entitas_pemilik,
+                            'id_kiriman' => (int) $kirimanTerbaru->id_kiriman,
+                        ],
+                    ),
+                );
+            }
+        }
+
         return redirect()->route('konsinyasi.pengiriman.show', $id)
             ->with($diterima ? 'success' : 'warning', $diterima
                 ? 'Penerimaan barang berhasil dikonfirmasi.'
@@ -409,5 +497,16 @@ class PengirimanKonsinyasiController extends ModuleCrudController
         return redirect()
             ->route('konsinyasi.pengiriman.show', $id)
             ->with('warning', 'Halaman posting hanya diproses melalui tombol Posting Pengiriman.');
+    }
+
+    private function kirimNotifikasiPengiriman(int $entitasId, AppNotification $notifikasi): void
+    {
+        $penerima = Pengguna::query()
+            ->where('id_entitas', $entitasId)
+            ->where('is_active', true)
+            ->whereHas('peran', fn ($query) => $query->whereIn('kode', ['admin_gudang', 'manajer']))
+            ->get();
+
+        $penerima->each(fn (Pengguna $pengguna) => $pengguna->notify($notifikasi));
     }
 }
