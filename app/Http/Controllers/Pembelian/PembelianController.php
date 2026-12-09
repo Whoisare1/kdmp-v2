@@ -30,7 +30,7 @@ class PembelianController extends ModuleCrudController
     protected array $withRelations = ['pihak', 'unitUsaha', 'gudang', 'kasBank', 'detail.barang.satuanDasar', 'detail.satuanInput'];
 
     // TEMPORARY: nonaktifkan syarat modal/saldo awal selama uji coba Pembelian.
-    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = true;
+    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = false;
 
     public function index(Request $request): View
     {
@@ -158,6 +158,16 @@ class PembelianController extends ModuleCrudController
     /** Tampilkan form pembelian dari desa lain/warga lokal dan stok konsinyasi. */
     public function create(): View
     {
+        return $this->formView(false);
+    }
+
+    public function createKonsinyasi(): View
+    {
+        return $this->formView(true);
+    }
+
+    private function formView(bool $isConsignmentForm): View
+    {
         $idEntitas = auth()->user()->id_entitas
             ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null)
             ?? session('entitas_aktif_pilihan')
@@ -199,8 +209,9 @@ class PembelianController extends ModuleCrudController
             ->firstWhere('id_permintaan_pembelian', request()->query('permintaan'));
 
         return view('pembelian.create', [
-            'title' => 'Tambah Pembelian',
+            'title' => $isConsignmentForm ? 'Pengambilan Konsinyasi' : 'Tambah Pembelian',
             'routeBase' => $this->routeBase,
+            'isConsignmentForm' => $isConsignmentForm,
             'pihaks' => $pihaks,
             'barangs' => $barangs,
             'barangKgIds' => $barangKgIds,
@@ -209,6 +220,13 @@ class PembelianController extends ModuleCrudController
             'permintaanPembelian' => $permintaanPembelian,
             'permintaanPembelianPending' => $permintaanPembelianPending,
         ]);
+    }
+
+    public function storeKonsinyasi(Request $request): RedirectResponse
+    {
+        $request->merge(['source' => 'pengambilan_konsinyasi']);
+
+        return $this->store($request);
     }
 
     /** Simpan pembelian dari desa lain atau warga lokal. */
