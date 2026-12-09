@@ -6,9 +6,7 @@ use App\Models\Master\Komoditas;
 use App\Models\Perencanaan\DemografiDesa;
 use App\Models\Perencanaan\KetersediaanKomoditas;
 use App\Models\Perencanaan\StandarKebutuhanKomoditas;
-use App\Models\Survei\DemografiNarasumber;
 use App\Models\Survei\Jawaban;
-use App\Models\Survei\ProduksiNarasumber;
 use App\Models\Survei\SesiSurvei;
 use App\Models\Tenant\Entitas;
 use Carbon\Carbon;
@@ -67,9 +65,13 @@ class SurveySyncService
                 $result['data_gaps'] = array_merge($result['data_gaps'], $resProduksi['data_gaps']);
             }
 
-            $result['standar_updated'] = 0;
-            $result['standar_detail'] = [];
-            $result['messages'][] = 'Standar konsumsi Sesi 3 tetap dikelola manual.';
+            // 4. Sinkronkan Sesi 3: Standar Kebutuhan Konsumsi
+            $resKonsumsi = $this->syncSesi3Konsumsi($sesi);
+            $result['standar_updated'] = $resKonsumsi['count'];
+            $result['standar_detail'] = $resKonsumsi['detail'];
+            if (!empty($resKonsumsi['data_gaps'])) {
+                $result['data_gaps'] = array_merge($result['data_gaps'], $resKonsumsi['data_gaps']);
+            }
 
             // Catat log audit sinkronisasi
             Log::info("Sinkronisasi Survei Sesi #{$sesi->id} ke Perencanaan berhasil dijalankan.", [
@@ -108,38 +110,23 @@ class SurveySyncService
         $idWilayah = $sesi->id_wilayah;
         $tahun = $sesi->tahun;
 
+        // Ambil semua jawaban yang berkaitan dengan modul demografi
+        $jawabanDemografi = $sesi->jawaban->filter(function (Jawaban $j) {
+            $modulKode = strtolower($j->modul?->kode ?? '');
+            $pertanyaanKode = strtolower($j->pertanyaan?->kode_pertanyaan ?? '');
+            return str_contains($modulKode, 'demo') || str_contains($modulKode, 'sesi_1') || str_contains($modulKode, 'sesi1') ||
+                   str_contains($pertanyaanKode, 'demo') || str_contains($pertanyaanKode, 'penduduk') ||
+                   !empty($j->nilai_json);
+        });
+
         $populasiAgregat = [];
         foreach (self::KELOMPOK_UMUR as $ku) {
             $populasiAgregat[$ku] = null; // null jika tidak ada data
         }
 
-        $demografiAktif = DemografiNarasumber::query()
-            ->where('id_sesi', $sesi->id)
-            ->get();
-
-        if ($demografiAktif->isNotEmpty()) {
-            foreach ($demografiAktif as $baris) {
-                $kelompokUmur = strtolower(trim($baris->kelompok_umur));
-                if (! in_array($kelompokUmur, self::KELOMPOK_UMUR, true)) {
-                    continue;
-                }
-
-                $populasiAgregat[$kelompokUmur] = ($populasiAgregat[$kelompokUmur] ?? 0)
-                    + (int) $baris->jumlah_laki
-                    + (int) $baris->jumlah_perempuan;
-            }
-        } else {
-            $jawabanDemografi = $sesi->jawaban->filter(function (Jawaban $j) {
-                $modulKode = strtolower($j->modul?->kode ?? '');
-                $pertanyaanKode = strtolower($j->pertanyaan?->kode_pertanyaan ?? '');
-                return str_contains($modulKode, 'demo') || str_contains($modulKode, 'sesi_1') || str_contains($modulKode, 'sesi1') ||
-                       str_contains($pertanyaanKode, 'demo') || str_contains($pertanyaanKode, 'penduduk') ||
-                       !empty($j->nilai_json);
-            });
-
-            foreach ($jawabanDemografi as $j) {
-                $this->extractDemografiFromJawaban($j, $populasiAgregat);
-            }
+        // Ekstraksi data populasi dari jawaban
+        foreach ($jawabanDemografi as $j) {
+            $this->extractDemografiFromJawaban($j, $populasiAgregat);
         }
 
         // Terapkan Latest Session Wins:
@@ -272,15 +259,6 @@ class SurveySyncService
         $idWilayah = $sesi->id_wilayah;
         $tahun = $sesi->tahun;
 
-        $produksiAktif = ProduksiNarasumber::query()
-            ->with('komoditas')
-            ->where('id_sesi', $sesi->id)
-            ->get();
-
-        if ($produksiAktif->isNotEmpty()) {
-            return $this->syncProduksiFormAktif($sesi, $produksiAktif);
-        }
-
         $jawabanProduksi = $sesi->jawaban->filter(function (Jawaban $j) {
             $modulKode = strtolower($j->modul?->kode ?? '');
             $pertanyaanKode = strtolower($j->pertanyaan?->kode_pertanyaan ?? '');
@@ -358,120 +336,6 @@ class SurveySyncService
                 }
             }
         }
-
-        return [
-            'count' => $updatedCount,
-            'detail' => $detail,
-            'data_gaps' => $dataGaps,
-        ];
-    }
-
-    protected function syncProduksiFormAktif(SesiSurvei $sesi, $produksiAktif): array
-    {
-        $panenPerBulan = [];
-        $dataGaps = [];
-        $kodeBulan = [
-            'jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4,
-            'mei' => 5, 'jun' => 6, 'jul' => 7, 'agu' => 8,
-            'sep' => 9, 'okt' => 10, 'nov' => 11, 'des' => 12,
-        ];
-
-                    foreach ($produksiAktif as $produksi) {
-                        $monthlyQty = $produksi->bulan_panen_json['monthly_qty'] ?? null;
-                        if (! is_array($monthlyQty)) {
-                            $dataGaps[] = [
-                                'sesi_id' => $sesi->id,
-                                'modul' => 'Sesi 2 Produksi',
-                                'komoditas' => $produksi->komoditas?->nama ?? 'Tidak diketahui',
-                                'keterangan' => 'Jadwal jumlah produksi bulanan belum tersedia pada formulir survei.',
-                            ];
-                            continue;
-                        }
-
-                        $unit = trim((string) $produksi->satuan);
-                        if ($unit === '') {
-                            $dataGaps[] = [
-                                'sesi_id' => $sesi->id,
-                                'modul' => 'Sesi 2 Produksi',
-                                'komoditas' => $produksi->komoditas?->nama ?? 'Tidak diketahui',
-                                'keterangan' => 'Satuan produksi belum tersedia.',
-                            ];
-                            continue;
-                        }
-
-                        foreach ($monthlyQty as $kode => $jumlah) {
-                            $bulan = is_numeric($kode)
-                                ? (int) $kode
-                                : ($kodeBulan[strtolower(substr(trim((string) $kode), 0, 3))] ?? null);
-                            if ($bulan === null || $bulan < 1 || $bulan > 12 || ! is_numeric($jumlah)) {
-                                $dataGaps[] = [
-                                    'sesi_id' => $sesi->id,
-                                    'modul' => 'Sesi 2 Produksi',
-                                    'komoditas' => $produksi->komoditas?->nama ?? 'Tidak diketahui',
-                                    'keterangan' => "Jadwal panen bulan '{$kode}' tidak valid.",
-                                ];
-                                continue;
-                            }
-
-                            $jumlah = (float) $jumlah;
-                            if ($jumlah <= 0) {
-                                continue;
-                            }
-
-                            $key = $produksi->id_komoditas.'|'.$bulan;
-                            if (! isset($panenPerBulan[$key])) {
-                                $panenPerBulan[$key] = [
-                                    'id_komoditas' => $produksi->id_komoditas,
-                                    'bulan' => $bulan,
-                                    'jumlah' => 0.0,
-                                    'satuan' => $unit,
-                                    'satuan_tidak_konsisten' => false,
-                                    'nama_komoditas' => $produksi->komoditas?->nama ?? 'Tidak diketahui',
-                                ];
-                            } elseif (strtoupper($panenPerBulan[$key]['satuan']) !== strtoupper($unit)) {
-                                $panenPerBulan[$key]['satuan_tidak_konsisten'] = true;
-                            }
-
-                            $panenPerBulan[$key]['jumlah'] += $jumlah;
-                        }
-                    }
-
-                    $updatedCount = 0;
-                    $detail = [];
-                    foreach ($panenPerBulan as $panen) {
-                        if ($panen['satuan_tidak_konsisten']) {
-                            $dataGaps[] = [
-                                'sesi_id' => $sesi->id,
-                                'modul' => 'Sesi 2 Produksi',
-                                'komoditas' => $panen['nama_komoditas'],
-                                'keterangan' => "Satuan produksi bulan {$panen['bulan']} berbeda antar narasumber; data tidak dijumlahkan.",
-                            ];
-                            continue;
-                        }
-
-                        KetersediaanKomoditas::updateOrCreate(
-                            [
-                                'id_wilayah' => $sesi->id_wilayah,
-                                'id_komoditas' => $panen['id_komoditas'],
-                                'tahun' => $sesi->tahun,
-                                'bulan' => $panen['bulan'],
-                            ],
-                            [
-                                'jumlah_produksi' => round($panen['jumlah'], 4),
-                                'satuan' => $panen['satuan'],
-                                'id_sesi_survei' => $sesi->id,
-                                'created_at' => now(),
-                            ]
-                        );
-                        $updatedCount++;
-                        $detail[] = [
-                            'komoditas' => $panen['nama_komoditas'],
-                            'tahun' => $sesi->tahun,
-                            'bulan' => $panen['bulan'],
-                            'jumlah_produksi' => round($panen['jumlah'], 4),
-                            'satuan' => $panen['satuan'],
-                        ];
-                    }
 
         return [
             'count' => $updatedCount,

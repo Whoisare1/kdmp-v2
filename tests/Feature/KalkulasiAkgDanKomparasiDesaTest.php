@@ -11,44 +11,10 @@ use App\Models\Perencanaan\StandarKebutuhanKomoditas;
 use App\Models\Tenant\Entitas;
 use App\Models\Tenant\Wilayah;
 use App\Services\Perencanaan\KalkulasiKebutuhanService;
-use Database\Seeders\DataAwalSeeder;
-use Database\Seeders\M2PerencanaanSeeder;
-use Database\Seeders\PeranSeeder;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class KalkulasiAkgDanKomparasiDesaTest extends TestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        if (
-            ! Pengguna::where('email', 'manajer@kdmp-a.test')->exists()
-            || ! DB::table('master_unit_usaha')->where('kode_unit_usaha', 'SEMBAKO')->exists()
-        ) {
-            $this->seed(PeranSeeder::class);
-            $this->seed(DataAwalSeeder::class);
-        }
-
-        $this->seed(M2PerencanaanSeeder::class);
-
-        DB::beginTransaction();
-    }
-
-    protected function tearDown(): void
-    {
-        DB::rollBack();
-        parent::tearDown();
-    }
-
-    private function idUnitUsahaSembako(): int
-    {
-        return (int) DB::table('master_unit_usaha')
-            ->where('kode_unit_usaha', 'SEMBAKO')
-            ->value('id_unit_usaha');
-    }
-
     public function test_akg_balita_nol_tetap_dihitung_valid_tanpa_error(): void
     {
         $wilayah = Wilayah::firstOrCreate(
@@ -140,8 +106,8 @@ class KalkulasiAkgDanKomparasiDesaTest extends TestCase
             'total_ketersediaan' => 25,
             'selisih' => -75,
             'status_surplus_defisit' => 'defisit',
-            'id_unit_usaha_rekomendasi' => $this->idUnitUsahaSembako(),
-            'status' => 'resmi',
+            'id_unit_usaha_rekomendasi' => 1,
+            'status' => 'disetujui',
         ]);
 
         $response = $this->actingAs($user)->get(route('perencanaan.dashboard'));
@@ -188,12 +154,12 @@ class KalkulasiAkgDanKomparasiDesaTest extends TestCase
         $response = $this->actingAs($user)->get(route('perencanaan.laporan.index'));
 
         $response->assertOk();
-        $response->assertSee('Report Surplus & Defisit');
-        $response->assertSee('Total Komoditas');
-        $response->assertSee('Surplus');
-        $response->assertSee('Defisit');
-        $response->assertSee('Seimbang');
-        $response->assertSee('Lihat rekomendasi pengadaan');
+        $response->assertSee('Komoditas Defisit');
+        $response->assertSee('Komoditas Surplus');
+        $response->assertSee('Sektor');
+        $response->assertSee('Rincian lengkap neraca');
+        $response->assertSee('<details', false);
+        $response->assertDontSee('<details open', false);
     }
 
     public function test_laporan_menolak_filter_wilayah_yang_tidak_ada(): void

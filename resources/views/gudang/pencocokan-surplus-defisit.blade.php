@@ -20,21 +20,6 @@
             </div>
         @endif
 
-        <form method="GET" class="flex flex-wrap items-end gap-3 rounded-sm border border-paper-300 bg-white p-4 shadow-xs">
-            <label for="status_permintaan" class="grid gap-1 text-xs font-medium text-ink-700">
-                Status permintaan
-                <select id="status_permintaan" name="status_permintaan" class="rounded-sm border border-paper-300 px-3 py-2 text-sm">
-                    <option value="">Semua status</option>
-                    @foreach (['terkirim' => 'Terkirim', 'disetujui' => 'Disetujui', 'ditolak' => 'Ditolak', 'dilempar' => 'Dilempar', 'kadaluarsa' => 'Kedaluwarsa'] as $status => $label)
-                        <option value="{{ $status }}" @selected($statusPermintaan === $status)>{{ $label }}</option>
-                    @endforeach
-                </select>
-            </label>
-            <button type="submit" class="rounded-sm bg-ink-800 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-900">
-                Terapkan
-            </button>
-        </form>
-
         <section class="rounded-sm border border-paper-300 bg-white p-4 shadow-xs">
             <div class="flex items-center justify-between border-b border-paper-200 pb-3">
                 <div>
@@ -49,13 +34,7 @@
             </div>
 
             @if ($permintaanMasuk->isEmpty())
-                <p class="py-6 text-center text-sm text-ink-500">
-                    @if ($statusPermintaan)
-                        Tidak ada permintaan dengan status {{ $statusPermintaanLabel }}.
-                    @else
-                        Belum ada permintaan masuk dari desa mitra.
-                    @endif
-                </p>
+                <p class="py-6 text-center text-sm text-ink-500">Belum ada permintaan masuk dari desa mitra.</p>
             @else
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full min-w-[48rem] text-left text-sm">
@@ -163,13 +142,7 @@
             </div>
 
             @if ($permintaanKeluar->isEmpty())
-                <p class="py-6 text-center text-sm text-ink-500">
-                    @if ($statusPermintaan)
-                        Tidak ada permintaan keluar dengan status {{ $statusPermintaanLabel }}.
-                    @else
-                        Belum ada permintaan keluar yang dikirim.
-                    @endif
-                </p>
+                <p class="py-6 text-center text-sm text-ink-500">Belum ada permintaan keluar yang dikirim.</p>
             @else
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full min-w-[48rem] text-left text-sm">

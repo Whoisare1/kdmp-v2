@@ -99,7 +99,6 @@ class PetaniController extends Controller
 
     public function show(Petani $petani): View
     {
-        $this->pastikanMilikDesaAktif($petani);
         $petani->load(['wilayah.parent.parent', 'items.masterKomoditas.kategori']);
 
         return view('pendataan.petani.show', [
@@ -187,7 +186,6 @@ class PetaniController extends Controller
     public function edit(Petani $petani): View
     {
         $desaAktif = $this->desaAktif();
-        $this->pastikanMilikDesaAktif($petani);
         $petani->load(['wilayah', 'items.masterKomoditas.kategori']);
         $itemList = ItemKomoditas::with('masterKomoditas.kategori')->where('is_active', true)->orderBy('nama')->get();
 
@@ -201,8 +199,6 @@ class PetaniController extends Controller
 
     public function update(Request $request, Petani $petani): RedirectResponse
     {
-        $this->pastikanMilikDesaAktif($petani);
-
         $validated = $request->validate([
             'nama_lengkap' => ['required', 'string', 'max:150'],
             'nomor_hp' => ['nullable', 'string', 'max:30'],
@@ -267,16 +263,9 @@ class PetaniController extends Controller
 
     public function destroy(Petani $petani): RedirectResponse
     {
-        $this->pastikanMilikDesaAktif($petani);
         $petani->items()->detach();
         $petani->delete();
 
         return redirect()->route('pendataan.petani.index')->with('success', 'Data petani berhasil dihapus!');
-    }
-
-    private function pastikanMilikDesaAktif(Petani $petani): void
-    {
-        $desaAktif = $this->desaAktif();
-        abort_unless($desaAktif && (int) $petani->id_wilayah === (int) $desaAktif->id, 404);
     }
 }

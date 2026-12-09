@@ -1,11 +1,11 @@
 <x-layouts.app title="Gudang" eyebrow="Modul Operasional">
     @if ($jumlahBarangMenipis > 0)
-        <a href="{{ route('gudang.rekomendasi-pengadaan.kirim') }}" class="mb-5 flex items-center justify-between gap-4 rounded-sm border border-merah-300 bg-merah-50 p-4 transition hover:bg-merah-100">
+        <a href="{{ route('gudang.stok.index', ['status' => 'menipis']) }}" class="mb-5 flex items-center justify-between gap-4 rounded-sm border border-merah-300 bg-merah-50 p-4 transition hover:bg-merah-100">
             <div>
                 <p class="font-mono text-[11px] uppercase tracking-wide text-merah-700">Peringatan Stok Minimum</p>
                 <p class="mt-1 text-sm font-medium text-merah-800">{{ $jumlahBarangMenipis }} barang perlu ditinjau untuk pengadaan.</p>
             </div>
-            <span class="text-sm font-medium text-merah-700">Cari penawaran desa &rarr;</span>
+            <span class="text-sm font-medium text-merah-700">Lihat daftar &rarr;</span>
         </a>
     @else
         <div class="mb-5 rounded-sm border border-paper-300 bg-paper-50 p-4">
@@ -33,11 +33,7 @@
     @endif
 
     @php
-        $idWilayahGudang = auth()->user()?->entitas?->id_wilayah;
-        $jumlahRekomendasiMasuk = \App\Models\Perencanaan\RekomendasiPengadaanDesa::query()
-            ->where('status', 'diajukan')
-            ->whereHas('hasilSurplus', fn ($query) => $query->where('id_wilayah', $idWilayahGudang))
-            ->count();
+        $jumlahRekomendasiMasuk = \App\Models\Perencanaan\RekomendasiPengadaanDesa::where('status', 'diajukan')->count();
     @endphp
     @if ($jumlahRekomendasiMasuk > 0)
         <a href="{{ route('gudang.rekomendasi-pengadaan.index', ['status' => 'diajukan']) }}"
@@ -57,18 +53,6 @@
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Barang Masuk</p>
             <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Penerimaan Barang</h3>
             <p class="mt-2 text-sm text-ink-700">Catat barang yang masuk ke gudang dan update stok.</p>
-        </a>
-
-        <a href="{{ route('gudang.permintaan-pengadaan.index') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-sawah-400 hover:bg-sawah-50">
-            <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Verifikasi</p>
-            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">PR Menunggu Gudang</h3>
-            <p class="mt-2 text-sm text-ink-700">Periksa stok dan batas minimum/maksimum sebelum menyetujui atau menolak PR.</p>
-        </a>
-
-        <a href="{{ route('gudang.rekomendasi-pengadaan.kirim') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-sawah-400 hover:bg-sawah-50">
-            <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Antar Desa</p>
-            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Kirim Rekomendasi</h3>
-            <p class="mt-2 text-sm text-ink-700">Tawarkan kebutuhan desa kepada beberapa desa surplus melalui mekanisme lelang.</p>
         </a>
 
         <a href="{{ route('gudang.kartu-stok.index') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-merah-400 hover:bg-merah-50">
