@@ -13,13 +13,12 @@
         <div>
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan Pengadaan</p>
             <h1 class="mt-1 font-display text-2xl font-semibold text-ink-900">Rekomendasi Pengadaan Desa</h1>
-            <a href="{{ route('perencanaan.permintaan-pengadaan.daftar') }}" class="mt-2 inline-block text-sm font-semibold text-sawah-700 underline">Lihat daftar PR</a>
         </div>
         <section class="space-y-4">
             <div>
                 <h2 class="font-display text-xl font-semibold text-ink-900">Rekomendasi Surplus dan Defisit Antar-Desa</h2>
                 <p class="mt-1 text-sm text-ink-600">Setiap komoditas surplus atau defisit di desa Anda dapat dicocokkan dengan hasil berlawanan dari desa lain pada periode yang sama.</p>
-                <p class="mt-1 text-xs text-ink-600">Pilih hingga tiga desa surplus sebagai penawaran. Desa penerima pertama yang menyetujui memenangkan lelang; alternatif lain ditutup dan PR masuk ke antrean Gudang desa defisit. Gudang pembeli tetap memeriksa stok dan memutuskan PR. Pembelian tidak dibuat otomatis.</p>
+                <p class="mt-1 text-xs text-ink-600">Pilih desa pasangan, lalu klik <strong>Rekomendasikan ke Desa Lain</strong>. Pengajuan masuk ke antrean Admin Gudang untuk ditinjau. Keputusan hanya mengubah status; PR atau transaksi tidak dibuat.</p>
             </div>
             @if ($calonPerencanaanSektor->isEmpty())
                 <div class="rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -97,7 +96,7 @@
                                                                                 <span class="block text-[11px] text-ink-600">Kebutuhan {{ number_format((float) $calonPasangan->total_kebutuhan, 2, ',', '.') }} · Tersedia {{ number_format((float) $calonPasangan->total_ketersediaan, 2, ',', '.') }} · Periode {{ ucfirst(\App\Support\Perencanaan\PeriodeKalkulasi::fromMonth((int) $calonPasangan->bulan)) }} {{ $calonPasangan->tahun }}</span>
                                                                             @if ($pengajuanPasangan && $pengajuanPasangan->status !== 'ditolak')
                                                                                 <span class="mt-1 inline-block rounded-sm px-2 py-1 font-semibold {{ $pengajuanPasangan->status === 'disetujui' ? 'bg-sawah-100 text-sawah-800' : 'bg-amber-50 text-amber-800' }}">
-                                                                                    {{ $pengajuanPasangan->status === 'disetujui' ? 'Penawaran diterima; PR menunggu Gudang' : 'Menunggu desa surplus' }}
+                                                                                    {{ $pengajuanPasangan->status === 'disetujui' ? 'Disetujui' : 'Menunggu desa surplus' }}
                                                                                 </span>
                                                                             @elseif ($pengajuanPasangan?->status === 'ditolak')
                                                                                 <span class="mt-1 inline-block rounded-sm bg-paper-200 px-2 py-1 font-semibold text-ink-700">
@@ -105,7 +104,7 @@
                                                                                 </span>
                                                                             @endif
                                                                             @if (! $milikSendiriDefisit && $pengajuanPasangan?->status === 'diajukan')
-                                                                                <form method="POST" action="{{ route($routeSetujui, $pengajuanPasangan->id_rekomendasi) }}" class="mt-2">
+                                                                                <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.setujui', $pengajuanPasangan->id_rekomendasi) }}" class="mt-2">
                                                                                     @csrf
                                                                                     <button type="submit" class="rounded-sm bg-sawah-700 px-3 py-1.5 font-semibold text-white hover:bg-sawah-800">
                                                                                         Setujui permintaan desa ini
@@ -122,7 +121,7 @@
                                                     </div>
 
                                                     @if ($calonBelumDiajukan->isNotEmpty())
-                                                        <form method="POST" action="{{ route($routeSubmit) }}" class="flex flex-wrap items-end gap-2">
+                                                        <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.store') }}" class="flex flex-wrap items-end gap-2">
                                                             @csrf
                                                             @if ($milikSendiriDefisit)
                                                                 <input type="hidden" name="id_hasil_defisit" value="{{ $hasil->id_hasil }}">

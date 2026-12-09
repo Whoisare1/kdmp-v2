@@ -18,7 +18,7 @@ class PermintaanPengadaan extends Model
 
     protected $fillable = [
         'id_entitas', 'kode_permintaan', 'id_pihak', 'tgl_pengajuan', 'total_nilai',
-        'id_unit_usaha', 'id_gudang', 'id_rekomendasi', 'status', 'catatan', 'created_by', 'approved_by', 'approved_at',
+        'id_unit_usaha', 'id_gudang', 'status', 'catatan', 'created_by', 'approved_by', 'approved_at',
     ];
 
     protected function casts(): array
@@ -53,11 +53,6 @@ class PermintaanPengadaan extends Model
     public function detail()
     {
         return $this->hasMany(PermintaanPengadaanDetail::class, 'id_permintaan', 'id_permintaan');
-    }
-
-    public function rekomendasi()
-    {
-        return $this->belongsTo(RekomendasiPengadaanDesa::class, 'id_rekomendasi', 'id_rekomendasi');
     }
 
     /**

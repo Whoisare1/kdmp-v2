@@ -185,17 +185,14 @@ class KalkulasiKebutuhanService
                     $totalBarisKebutuhan++;
                 }
 
-                // 5. Ambil dan jumlahkan seluruh data ketersediaan / potensi produksi lokal pada periode ini
-                $ketersediaanList = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
+                // 5. Ambil data ketersediaan / potensi produksi lokal jika ada
+                $ketersediaan = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
                     ->where('id_komoditas', $komoditas->id)
                     ->where('tahun', $tahun)
                     ->whereIn('bulan', $detailPeriode['bulan'])
-                    ->get();
+                    ->first();
 
-                $totalKetersediaan = $this->jumlahkanKetersediaanDalamSatuan(
-                    $ketersediaanList,
-                    $satuanKomoditas
-                );
+                $totalKetersediaan = (float) ($ketersediaan ? $ketersediaan->jumlah_produksi : 0);
                 $totalKebutuhan = round($subtotalKebutuhanKomoditas, 4);
                 $selisih = round($totalKetersediaan - $totalKebutuhan, 4);
 
@@ -221,21 +218,16 @@ class KalkulasiKebutuhanService
                     ->latest('versi')
                     ->first();
 
+                $versi = 1;
+                if ($existingHasil && $existingHasil->status === 'disetujui') {
+                    $versi = $existingHasil->versi + 1;
+                } elseif ($existingHasil) {
+                    $versi = $existingHasil->versi;
+                }
+
                 $unitUsahaRekomendasi = DB::table('master_barang')->where('id_komoditas', $komoditas->id)->value('id_unit_usaha')
                     ?? DB::table('master_unit_usaha')->where('kode_unit_usaha', 'SEMBAKO')->value('id_unit_usaha')
                     ?? DB::table('master_unit_usaha')->value('id_unit_usaha');
-
-                $hasilTidakBerubah = $existingHasil
-                    && $existingHasil->status === 'resmi'
-                    && (float) $existingHasil->total_kebutuhan === $totalKebutuhan
-                    && (float) $existingHasil->total_ketersediaan === $totalKetersediaan
-                    && (float) $existingHasil->selisih === $selisih
-                    && $existingHasil->status_surplus_defisit === $statusSurplusDefisit
-                    && (float) $existingHasil->persentase_kecukupan === $persentaseKecukupan
-                    && (int) $existingHasil->id_unit_usaha_rekomendasi === (int) $unitUsahaRekomendasi;
-                $versi = $existingHasil
-                    ? (int) $existingHasil->versi + ($hasilTidakBerubah ? 0 : 1)
-                    : 1;
 
                 $hasil = HasilKalkulasi::updateOrCreate(
                     [
@@ -254,7 +246,7 @@ class KalkulasiKebutuhanService
                         'id_unit_usaha_rekomendasi' => $unitUsahaRekomendasi,
                         'alasan_rekomendasi' => $statusSurplusDefisit === 'defisit' ? 'Kebutuhan melebihi ketersediaan lokal; rekomendasi pengadaan unit usaha.' : 'Produksi lokal mencukupi kebutuhan.',
                         'prioritas' => $statusSurplusDefisit === 'defisit' ? 1 : 3,
-                        'status' => 'resmi',
+                        'status' => 'draft',
                         'created_at' => now(),
                     ]
                 );
@@ -284,56 +276,5 @@ class KalkulasiKebutuhanService
                 'rincian' => $ringkasanHasil,
             ];
         });
-    }
-
-    /**
-     * Menjumlahkan catatan produksi lintas bulan dalam periode dengan konversi satuan metrik standar.
-     */
-    private function jumlahkanKetersediaanDalamSatuan($ketersediaanList, string $satuanTarget): float
-    {
-        $target = strtoupper(trim($satuanTarget));
-        $faktorMassaKeKg = [
-            'KG' => 1,
-            'KILOGRAM' => 1,
-            'TON' => 1000,
-            'KWINTAL' => 100,
-            'KUINTAL' => 100,
-            'GRAM' => 0.001,
-            'GR' => 0.001,
-            'G' => 0.001,
-        ];
-        $faktorVolumeKeLiter = [
-            'LTR' => 1,
-            'LITER' => 1,
-            'L' => 1,
-            'ML' => 0.001,
-        ];
-        $total = 0.0;
-
-        foreach ($ketersediaanList as $item) {
-            $qty = (float) $item->jumlah_produksi;
-            $asal = strtoupper(trim((string) ($item->satuan ?: $target)));
-
-            if ($asal === $target) {
-                $total += $qty;
-                continue;
-            }
-
-            if (isset($faktorMassaKeKg[$asal], $faktorMassaKeKg[$target])) {
-                $total += $qty * $faktorMassaKeKg[$asal] / $faktorMassaKeKg[$target];
-                continue;
-            }
-
-            if (isset($faktorVolumeKeLiter[$asal], $faktorVolumeKeLiter[$target])) {
-                $total += $qty * $faktorVolumeKeLiter[$asal] / $faktorVolumeKeLiter[$target];
-                continue;
-            }
-
-            throw new RuntimeException(
-                "Kalkulasi dibatalkan karena satuan ketersediaan {$asal} tidak dapat dikonversi ke satuan kebutuhan {$target}."
-            );
-        }
-
-        return round($total, 4);
     }
 }

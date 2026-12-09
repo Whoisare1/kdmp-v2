@@ -29,7 +29,7 @@ class PermintaanAntarEntitasController extends Controller
             'id_hasil_penerima' => ['required', 'integer', 'different:id_hasil_pengaju', 'exists:hasil_kalkulasi,id_hasil'],
         ]);
 
-        $entitasId = $this->entitasAktifId();
+        $entitasId = (int) (auth()->user()->id_entitas ?? 0);
         $wilayahId = $this->wilayahAktifId();
 
         DB::transaction(function () use ($validated, $entitasId, $wilayahId): PermintaanAntarEntitas {
@@ -187,7 +187,7 @@ class PermintaanAntarEntitasController extends Controller
             'status' => ['required', 'in:disetujui,ditolak'],
         ]);
 
-        $entitasId = $this->entitasAktifId();
+        $entitasId = (int) (auth()->user()->id_entitas ?? 0);
         $permintaan = DB::transaction(function () use ($id, $entitasId, $validated): PermintaanAntarEntitas {
             $permintaan = PermintaanAntarEntitas::query()
                 ->where('id_permintaan_gudang', $id)
@@ -265,7 +265,7 @@ class PermintaanAntarEntitasController extends Controller
 
     public function dispatch(Request $request, int $id): RedirectResponse
     {
-        $entitasId = $this->entitasAktifId();
+        $entitasId = (int) (auth()->user()->id_entitas ?? 0);
         $sudahDilempar = DB::transaction(function () use ($id, $entitasId): bool {
             $permintaan = PermintaanAntarEntitas::query()
                 ->where('id_permintaan_gudang', $id)
@@ -325,7 +325,19 @@ class PermintaanAntarEntitasController extends Controller
 
     private function hasilResmiTerbaru(HasilKalkulasi $hasil): bool
     {
-        return $hasil->isResmiTerbaru();
+        if ($hasil->status !== 'disetujui') {
+            return false;
+        }
+
+        $versiTerbaru = HasilKalkulasi::query()
+            ->where('id_wilayah', $hasil->id_wilayah)
+            ->where('id_komoditas', $hasil->id_komoditas)
+            ->where('tahun', $hasil->tahun)
+            ->where('bulan', $hasil->bulan)
+            ->where('status', 'disetujui')
+            ->max('versi');
+
+        return (int) $hasil->versi === (int) $versiTerbaru;
     }
 
     private function satuanHasil(HasilKalkulasi $hasil): ?string
@@ -360,11 +372,6 @@ class PermintaanAntarEntitasController extends Controller
             ? null
             : DB::table('satuan')
                 ->whereRaw('UPPER(TRIM(kode_satuan)) = ?', [$satuan])
-                ->where(function ($query) use ($idPenjual): void {
-                    $query->where('id_entitas', $idPenjual)
-                        ->orWhereNull('id_entitas');
-                })
-                ->orderByRaw('CASE WHEN id_entitas IS NULL THEN 1 ELSE 0 END')
                 ->value('id');
 
         if (! $idSatuan) {

@@ -239,16 +239,14 @@ class SesiSurveiController extends ModuleCrudController
      */
     public function sinkron(Request $request, int|string $id, SurveySyncService $syncService): RedirectResponse
     {
-        $sesi = SesiSurvei::findOrFail($id);
-        $this->checkHakAksesSesi($sesi);
-
         try {
+            $sesi = SesiSurvei::findOrFail($id);
             $hasil = $syncService->syncSesi($sesi);
 
             $msg = "Sinkronisasi berhasil! ";
             $msg .= "{$hasil['demografi_updated']} baris demografi, ";
             $msg .= "{$hasil['ketersediaan_updated']} ketersediaan komoditas, ";
-            $msg .= 'standar konsumsi Sesi 3 tetap dikelola manual.';
+            $msg .= "{$hasil['standar_updated']} standar kebutuhan diperbarui.";
 
             if (!empty($hasil['data_gaps'])) {
                 $gapMsg = implode('; ', array_column($hasil['data_gaps'], 'keterangan'));

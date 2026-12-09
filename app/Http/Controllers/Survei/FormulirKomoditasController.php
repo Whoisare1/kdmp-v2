@@ -92,6 +92,6 @@ class FormulirKomoditasController extends Controller
             );
         });
 
-        return redirect()->route('pendataan.petani.index')->with('success', "Data potensi komoditas petani di {$desaAktif->nama} berhasil disimpan!");
+        return redirect()->route('survei.formulir.komoditas')->with('success', "Data potensi komoditas petani di {$desaAktif->nama} berhasil disimpan!");
     }
 }

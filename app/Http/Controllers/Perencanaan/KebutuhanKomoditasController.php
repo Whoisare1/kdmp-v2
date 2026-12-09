@@ -278,7 +278,6 @@ class KebutuhanKomoditasController extends ModuleCrudController
             ->get();
 
         $hasilNeraca = HasilKalkulasi::where('id_wilayah', $idWilayah)
-            ->resmiTerbaru()
             ->where('id_komoditas', $item->id_komoditas)
             ->where('tahun', $item->tahun)
             ->where('bulan', $item->bulan)

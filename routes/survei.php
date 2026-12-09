@@ -124,16 +124,7 @@ Route::middleware(['auth', 'peran:surveyor'])->group(function () use ($cSurvei) 
 
         // Hapus entri komoditas produksi dari halaman admin
         Route::delete('produksi/{id}', function (int $id) {
-            $idEntitasAktif = auth()->user()?->id_entitas
-                ?? session('entitas_aktif_pilihan')
-                ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null);
-            $idWilayah = $idEntitasAktif
-                ? \Illuminate\Support\Facades\DB::table('entitas')->where('id_entitas', $idEntitasAktif)->value('id_wilayah')
-                : null;
-            abort_unless($idWilayah, 403, 'Entitas aktif belum memiliki wilayah.');
-            $item = \App\Models\Survei\ProduksiProdusen::query()
-                ->where('id_wilayah', $idWilayah)
-                ->findOrFail($id);
+            $item = \App\Models\Survei\ProduksiProdusen::findOrFail($id);
             $item->delete();
             return redirect()->route('survei.produsen.index')->with('success', 'Data komoditas berhasil dihapus.');
         })->name('produksi.destroy');
