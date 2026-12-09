@@ -30,7 +30,7 @@ class PembelianController extends ModuleCrudController
     protected array $withRelations = ['pihak', 'unitUsaha', 'gudang', 'kasBank', 'detail.barang.satuanDasar', 'detail.satuanInput'];
 
     // TEMPORARY: nonaktifkan syarat modal/saldo awal selama uji coba Pembelian.
-    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = true;
+    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = false;
 
     public function index(Request $request): View
     {
@@ -158,6 +158,16 @@ class PembelianController extends ModuleCrudController
     /** Tampilkan form pembelian dari desa lain/warga lokal dan stok konsinyasi. */
     public function create(): View
     {
+        return $this->formView(false);
+    }
+
+    public function createKonsinyasi(): View
+    {
+        return $this->formView(true);
+    }
+
+    private function formView(bool $isConsignmentForm): View
+    {
         $idEntitas = auth()->user()->id_entitas
             ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null)
             ?? session('entitas_aktif_pilihan')
@@ -199,8 +209,9 @@ class PembelianController extends ModuleCrudController
             ->firstWhere('id_permintaan_pembelian', request()->query('permintaan'));
 
         return view('pembelian.create', [
-            'title' => 'Tambah Pembelian',
+            'title' => $isConsignmentForm ? 'Pengambilan Konsinyasi' : 'Tambah Pembelian',
             'routeBase' => $this->routeBase,
+            'isConsignmentForm' => $isConsignmentForm,
             'pihaks' => $pihaks,
             'barangs' => $barangs,
             'barangKgIds' => $barangKgIds,
@@ -209,6 +220,13 @@ class PembelianController extends ModuleCrudController
             'permintaanPembelian' => $permintaanPembelian,
             'permintaanPembelianPending' => $permintaanPembelianPending,
         ]);
+    }
+
+    public function storeKonsinyasi(Request $request): RedirectResponse
+    {
+        $request->merge(['source' => 'pengambilan_konsinyasi']);
+
+        return $this->store($request);
     }
 
     /** Simpan pembelian dari desa lain atau warga lokal. */
@@ -497,7 +515,7 @@ class PembelianController extends ModuleCrudController
      * @param  Collection<int, Pihak>  $pihaks
      * @return Collection<int, object>
      */
-    private function dummyPurchaseRequests(
+    private function planningPurchaseRequests(
         Collection $barangs,
         Collection $gudangs,
         Collection $pihaks,
@@ -511,51 +529,47 @@ class PembelianController extends ModuleCrudController
         }
 
         $processed = collect(session('pembelian_dummy_requests_processed', []));
-
         $realItems = collect();
-        try {
-            $realPrs = \App\Models\Perencanaan\PermintaanPengadaan::with([
-                'detail.barang.satuanDasar',
-                'detail.barang.konversiSatuan.satuan',
-                'gudang',
-            ])
-                ->where('id_entitas', $idEntitas)
-                ->where('status', 'disetujui')
-                ->orderByDesc('id_permintaan')
-                ->get();
 
-            foreach ($realPrs as $pr) {
-                foreach ($pr->detail as $detail) {
-                    $barang = $detail->barang;
-                    if (! $barang) {
-                        continue;
-                    }
-                    $idSatuanKg = strtoupper($barang->satuanDasar?->kode_satuan ?? '') === 'KG'
-                        ? $barang->id_satuan_dasar
-                        : $barang->konversiSatuan
-                            ->first(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG')
-                            ?->id_satuan;
+        $realPrs = \App\Models\Perencanaan\PermintaanPengadaan::with([
+            'detail.barang.satuanDasar',
+            'detail.barang.konversiSatuan.satuan',
+            'gudang',
+        ])
+            ->where('id_entitas', $idEntitas)
+            ->where('status', 'disetujui')
+            ->orderByDesc('id_permintaan')
+            ->get();
 
-                    $realItems->push((object) [
-                        'id_permintaan_pembelian' => "PR-{$pr->id_permintaan}",
-                        'recommendation_id' => null,
-                        'is_external_recommendation' => false,
-                        'kode_permintaan' => $pr->kode_permintaan,
-                        'sumber_pembelian' => 'warga_lokal',
-                        'barang' => $barang,
-                        'id_barang' => $barang->id_barang,
-                        'id_satuan' => $idSatuanKg ?? $barang->id_satuan_dasar,
-                        'id_unit_usaha' => $barang->id_unit_usaha,
-                        'gudang' => $pr->gudang ?? $gudangs->first(),
-                        'qty_diminta' => (float) $detail->jumlah_diminta,
-                        'supplier_recommendations' => $pihaks->take(5)->values(),
-                        'pihak_rekomendasi' => null,
-                        'harga_total_rekomendasi' => null,
-                        'id_unit_usaha' => $barang->id_unit_usaha,
-                    ]);
+        foreach ($realPrs as $pr) {
+            foreach ($pr->detail as $detail) {
+                $barang = $detail->barang;
+                if (! $barang) {
+                    continue;
                 }
+                $idSatuanKg = strtoupper($barang->satuanDasar?->kode_satuan ?? '') === 'KG'
+                    ? $barang->id_satuan_dasar
+                    : $barang->konversiSatuan
+                        ->first(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG')
+                        ?->id_satuan;
+
+                $realItems->push((object) [
+                    'id_permintaan_pembelian' => "PR-{$pr->id_permintaan}",
+                    'recommendation_id' => null,
+                    'is_external_recommendation' => false,
+                    'kode_permintaan' => $pr->kode_permintaan,
+                    'sumber_pembelian' => 'warga_lokal',
+                    'barang' => $barang,
+                    'id_barang' => $barang->id_barang,
+                    'id_satuan' => $idSatuanKg ?? $barang->id_satuan_dasar,
+                    'id_unit_usaha' => $barang->id_unit_usaha,
+                    'gudang' => $pr->gudang ?? $gudangs->first(),
+                    'qty_diminta' => (float) $detail->jumlah_diminta,
+                    'supplier_recommendations' => $pihaks->take(5)->values(),
+                    'pihak_rekomendasi' => null,
+                    'harga_total_rekomendasi' => null,
+                ]);
             }
-        } catch (\Throwable) {
         }
 
         return $realItems
@@ -564,8 +578,7 @@ class PembelianController extends ModuleCrudController
     }
 
     /**
-     * Future Gudang integration point. When a provider is bound, its approved
-     * purchase recommendations become the source of the purchase worklist.
+     * Include both approved planning PRs and recommendations published by Gudang.
      */
     private function purchaseRequestOptions(
         Collection $barangs,
@@ -573,11 +586,13 @@ class PembelianController extends ModuleCrudController
         Collection $pihaks,
         int $idEntitas,
     ): Collection {
+        $planningRequests = $this->planningPurchaseRequests($barangs, $gudangs, $pihaks, $idEntitas);
+
         if (! app()->bound(PurchaseRecommendationProvider::class)) {
-            return $this->dummyPurchaseRequests($barangs, $gudangs, $pihaks, $idEntitas);
+            return $planningRequests;
         }
 
-        return app(PurchaseRecommendationProvider::class)
+        $gudangRecommendations = app(PurchaseRecommendationProvider::class)
             ->pendingForEntity($idEntitas)
             ->filter(fn ($recommendation) => $recommendation instanceof PurchaseRecommendation
                 && $recommendation->idEntitasTujuan === $idEntitas)
@@ -617,6 +632,8 @@ class PembelianController extends ModuleCrudController
                 ];
             })
             ->values();
+
+        return $planningRequests->merge($gudangRecommendations)->values();
     }
 
     /**

@@ -130,6 +130,7 @@ class PenjualanService
                         ->where('setting.is_dijual', true);
                 })
                 ->where('barang.is_active', true)
+                ->where('barang.kode_barang', '<>', 'BRG-BERAS-MEDIUM')
                 ->where('barang.id_unit_usaha', $idUnitUsaha)
                 ->whereIn('barang.id_barang', $itemsByBarang->keys())
                 ->select([

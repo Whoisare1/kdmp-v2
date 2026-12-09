@@ -525,7 +525,7 @@ class DemoPeranService
                     [
                         'step' => '3C',
                         'judul' => 'Perbandingan Harga & Terbitkan Permintaan Pengadaan (PR)',
-                        'deskripsi' => 'Bandingkan harga pemasok/desa mitra dan buat serta setujui PR untuk komoditas defisit.',
+                        'deskripsi' => 'Bandingkan harga, buat draft PR, lalu ajukan ke Gudang untuk diperiksa dan disetujui.',
                         'route' => 'perencanaan.rekomendasi-pengadaan.index',
                         'route_sekunder' => 'perencanaan.perbandingan-harga.index',
                         'label_sekunder' => 'Perbandingan Harga',

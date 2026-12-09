@@ -9,6 +9,17 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            $primaryKey = collect(DB::select("PRAGMA table_info('komoditas')"))
+                ->firstWhere('name', 'id');
+
+            if ($primaryKey === null || (int) $primaryKey->pk !== 1 || (int) $primaryKey->notnull !== 1) {
+                throw new RuntimeException('Primary key SQLite komoditas.id tidak sesuai.');
+            }
+
+            return;
+        }
+
         $tableName = 'komoditas';
 
         if (! Schema::hasTable($tableName) || ! Schema::hasColumn($tableName, 'id')) {

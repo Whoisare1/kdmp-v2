@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Konsinyasi\KartuKonsinyasi;
 use App\Models\Konsinyasi\ReturKonsinyasi;
 use App\Models\Konsinyasi\StokKonsinyasi;
+use App\Services\StokBatchService;
+use App\Services\StokService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -131,6 +133,40 @@ class ReturKonsinyasiController extends Controller
                 'saldo_qty' => $qtySisa,
                 'created_at' => now(),
             ]);
+
+            if (
+                $stok->kiriman?->jenis_pemilik === 'entitas'
+                && $stok->id_entitas_pemilik
+                && $stok->kiriman?->id_gudang_asal
+            ) {
+                $entitasPemilik = (int) $stok->id_entitas_pemilik;
+                $gudangAsal = (int) $stok->kiriman->id_gudang_asal;
+                $qtyMasuk = number_format((float) $validated['qty_dikembalikan'], 4, '.', '');
+                $hargaSatuan = number_format((float) $stok->hpp_pemilik, 4, '.', '');
+
+                $kartuPemilik = app(StokService::class)->masuk(
+                    entitasId: $entitasPemilik,
+                    gudangId: $gudangAsal,
+                    barangId: (int) $stok->id_barang,
+                    qty: $qtyMasuk,
+                    hargaSatuan: $hargaSatuan,
+                    refTipe: 'RETUR_KONSINYASI',
+                    refId: (int) $retur->id_retur_konsinyasi,
+                    createdBy: auth()->id(),
+                    tanggal: $validated['tanggal'],
+                );
+
+                $stokBatch = app(StokBatchService::class);
+                if ($stokBatch->pelacakanAktif($entitasPemilik, (int) $stok->id_barang)) {
+                    $stokBatch->catatPenerimaanTanpaRincian(
+                        gudangId: $gudangAsal,
+                        barangId: (int) $stok->id_barang,
+                        qty: $qtyMasuk,
+                        idKartu: (int) $kartuPemilik->id_kartu,
+                        refId: (int) $retur->id_retur_konsinyasi,
+                    );
+                }
+            }
 
             return $retur;
         });

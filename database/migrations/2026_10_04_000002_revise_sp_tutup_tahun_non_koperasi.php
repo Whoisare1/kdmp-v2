@@ -17,6 +17,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            return;
+        }
+
         DB::unprepared('DROP PROCEDURE IF EXISTS sp_tutup_tahun');
 
         DB::unprepared(<<<'SQL'

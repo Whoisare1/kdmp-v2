@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Model;
 
 class Entitas extends Model
 {
-    protected $connection = 'mysql';
     protected $table = 'entitas';
     protected $primaryKey = 'id_entitas';
 
