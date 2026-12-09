@@ -11,6 +11,10 @@ return new class extends Migration
      */
     public function up(): void
     {
+        if (! Schema::hasTable('produksi_produsen')) {
+            return;
+        }
+
         Schema::table('produksi_produsen', function (Blueprint $table) {
             $table->decimal('harga', 15, 2)->nullable()->after('satuan');
             $table->string('tipe_harga', 20)->default('Satuan')->after('harga');
@@ -22,6 +26,10 @@ return new class extends Migration
      */
     public function down(): void
     {
+        if (! Schema::hasTable('produksi_produsen')) {
+            return;
+        }
+
         Schema::table('produksi_produsen', function (Blueprint $table) {
             $table->dropColumn(['harga', 'tipe_harga']);
         });

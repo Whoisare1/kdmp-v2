@@ -183,6 +183,8 @@ Route::middleware('auth')->group(function () {
 
     // ===== M5 Ã¢â‚¬â€ Pembelian =====
     Route::prefix('pembelian')->name('pembelian.')->middleware('peran:pembelian,admin_gudang')->group(function () {
+    Route::get('konsinyasi/create', [PembelianController::class, 'createKonsinyasi'])->name('konsinyasi.create');
+    Route::post('konsinyasi', [PembelianController::class, 'storeKonsinyasi'])->name('konsinyasi.store');
     Route::resource('pembelian', PembelianController::class);
     Route::get('pembelian/{pembelian}/invoice', [PembelianController::class, 'invoice'])
         ->name('pembelian.invoice');

@@ -17,6 +17,7 @@
                 </div>
             @endif
 
+            @unless ($isConsignmentForm)
             <section class="mb-4 rounded-sm border border-amber-300 bg-amber-50 p-4">
                 <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -47,12 +48,20 @@
                     </form>
                 @endif
             </section>
+            @endunless
 
-            <form action="{{ route("$routeBase.store") }}" method="POST" class="space-y-4">
+            <form action="{{ $isConsignmentForm ? route('pembelian.konsinyasi.store') : route("$routeBase.store") }}" method="POST" class="space-y-4">
                 @csrf
                 <input type="hidden" name="jenis_pembayaran" value="kredit" id="consignment_payment_value" disabled>
 
                 <!-- Pilih Sumber -->
+                @if ($isConsignmentForm)
+                    <input type="radio" name="source" value="pengambilan_konsinyasi" checked class="hidden">
+                    <div class="rounded-sm border border-sky-300 bg-sky-50 p-4">
+                        <h3 class="font-semibold text-sky-950">Pengambilan Konsinyasi</h3>
+                        <p class="mt-1 text-sm text-sky-900">Catat desa pengirim, komoditas, kuantitas, dan harga yang disepakati. Barang tetap berstatus titipan dan tidak langsung menjadi stok milik sendiri.</p>
+                    </div>
+                @else
                 <div class="rounded-sm border border-paper-300 bg-paper-50 p-4">
                     <h3 class="mb-3 text-sm font-semibold text-ink-900">Pilih Sumber Pembelian</h3>
                     @if ($permintaanPembelian)
@@ -89,6 +98,7 @@
                         </label>
                     @endif
                 </div>
+                @endif
 
                 <!-- Form Pembelian -->
                 <div id="quick_purchase_section" class="rounded-sm border border-paper-300 bg-paper-50 p-4" style="display: none;">
