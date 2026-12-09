@@ -8,9 +8,11 @@
             <p class="mt-1 text-sm text-ink-600">
                 Desa yang kekurangan komoditas (defisit) dapat mengirim rekomendasi ke hingga 3 desa yang memiliki
                 kelebihan (surplus) sekaligus — sistem "lobi". Desa surplus yang menyetujui lebih dahulu akan menjadi
-                pemasok; rekomendasi ke desa lain untuk kebutuhan yang sama ditutup otomatis.
-                Menyetujui rekomendasi <strong>tidak</strong> membuat Purchase Request maupun transaksi.
+                pemasok; alternatif lain untuk kebutuhan yang sama ditutup otomatis. Penerimaan penawaran membuat PR
+                berstatus menunggu verifikasi Gudang di desa defisit. Gudang pembeli tetap memeriksa stok dan
+                menyetujui/menolak PR; transaksi Pembelian dan jurnal tidak dibuat otomatis.
             </p>
+            <a href="{{ route('gudang.rekomendasi-pengadaan.kirim') }}" class="mt-2 inline-block text-sm font-semibold text-sawah-700 underline">Kirim kebutuhan ke beberapa desa</a>
         </div>
 
         {{-- ── Flash messages ── --}}
@@ -174,7 +176,7 @@
 
                             {{-- Tindakan --}}
                             <td class="px-4 py-3 text-right">
-                                @if ($item->status === 'diajukan' && (int) $item->id_pengaju !== (int) auth()->id())
+                                @if ($item->status === 'diajukan' && (int) $item->id_pengaju !== (int) auth()->id() && (int) ($hasilSurplus?->id_wilayah ?? 0) === (int) ($idWilayahAktif ?? 0))
                                     <div class="flex flex-col items-end gap-2">
                                         <form method="POST"
                                               action="{{ route('gudang.rekomendasi-pengadaan.setujui', $item->id_rekomendasi) }}"
@@ -200,7 +202,9 @@
                                         </form>
                                     </div>
                                 @elseif ($item->status === 'diajukan')
-                                    <span class="text-xs text-ink-600">Pengaju tidak dapat memutuskan.</span>
+                                    <span class="text-xs text-ink-600">
+                                        {{ (int) $item->id_pengaju === (int) auth()->id() ? 'Pengaju tidak dapat memutuskan.' : 'Menunggu keputusan desa surplus.' }}
+                                    </span>
                                 @else
                                     <span class="text-xs text-ink-600">Sudah diproses</span>
                                     @if ($item->pemutus)

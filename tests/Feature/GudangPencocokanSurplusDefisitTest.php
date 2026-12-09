@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Pembelian\Pembelian;
 use App\Models\Pengguna;
 use App\Models\Peran;
+use App\Services\Pembelian\PurchaseRecommendationProvider;
 use App\Services\StokService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class GudangPencocokanSurplusDefisitTest extends TestCase
@@ -72,17 +75,19 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         ]);
 
         $kodeAkun = 'T'.$suffix;
-        DB::table('master_coa')->insert([
-            'kode_anak' => $kodeAkun,
-            'nama_rekening' => 'Akun Dummy '.$suffix,
-            'posisi_normal' => 'D',
-            'is_transaction' => 'T',
-            'kelompok' => 'Aktiva',
-            'is_kontra' => false,
-            'level' => 3,
-            'urutan_laporan' => 1,
-            'is_active' => true,
-        ]);
+        if (Schema::hasTable('master_coa')) {
+            DB::table('master_coa')->insert([
+                'kode_anak' => $kodeAkun,
+                'nama_rekening' => 'Akun Dummy '.$suffix,
+                'posisi_normal' => 'D',
+                'is_transaction' => 'T',
+                'kelompok' => 'Aktiva',
+                'is_kontra' => false,
+                'level' => 3,
+                'urutan_laporan' => 1,
+                'is_active' => true,
+            ]);
+        }
         $idUnitUsaha = DB::table('master_unit_usaha')->insertGetId([
             'kode_unit_usaha' => 'U'.$suffix,
             'nama_unit_usaha' => 'Unit Dummy '.$suffix,
@@ -187,7 +192,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
                 'status_surplus_defisit' => $status,
                 'persentase_kecukupan' => 0,
                 'versi' => 1,
-                'status' => 'disetujui',
+                'status' => 'resmi',
                 'created_at' => now(),
             ]);
         }
@@ -473,7 +478,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'status_surplus_defisit' => 'defisit',
             'persentase_kecukupan' => 0,
             'versi' => 1,
-            'status' => 'disetujui',
+            'status' => 'resmi',
             'created_at' => now(),
         ]);
 
@@ -619,7 +624,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             gudangId: $this->idGudangDefisit,
             barangId: $this->idBarang,
             qty: '5',
-            refTipe: 'UJI_STOK_MINIMUM',
+            refTipe: 'PENJUALAN',
             refId: 900001,
             createdBy: $this->penggunaDefisit->id,
         );

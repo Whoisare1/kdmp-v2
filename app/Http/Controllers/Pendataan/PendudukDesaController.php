@@ -82,6 +82,7 @@ class PendudukDesaController extends Controller
     public function edit(PendudukDesa $penduduk): View
     {
         $desaAktif = $this->desaAktif();
+        abort_unless($desaAktif && (int) $penduduk->id_wilayah === (int) $desaAktif->id, 404);
 
         return view('pendataan.penduduk.edit', [
             'title' => 'Edit Data Penduduk Tahun ' . $penduduk->tahun,
@@ -92,6 +93,9 @@ class PendudukDesaController extends Controller
 
     public function update(Request $request, PendudukDesa $penduduk): RedirectResponse
     {
+        $desaAktif = $this->desaAktif();
+        abort_unless($desaAktif && (int) $penduduk->id_wilayah === (int) $desaAktif->id, 404);
+
         $validated = $request->validate([
             'balita' => ['required', 'integer', 'min:0'],
             'anak' => ['required', 'integer', 'min:0'],
@@ -111,6 +115,9 @@ class PendudukDesaController extends Controller
 
     public function destroy(PendudukDesa $penduduk): RedirectResponse
     {
+        $desaAktif = $this->desaAktif();
+        abort_unless($desaAktif && (int) $penduduk->id_wilayah === (int) $desaAktif->id, 404);
+
         $penduduk->delete();
 
         return redirect()->route('pendataan.penduduk.index')->with('success', 'Data penduduk berhasil dihapus!');

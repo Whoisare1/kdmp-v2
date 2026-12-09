@@ -7,8 +7,8 @@ use App\Models\Perencanaan\RekomendasiPengadaanDesa;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Membuat draft pembelian di tabel `pembelian` + `detail_pembelian`
- * saat rekomendasi pengadaan antar desa disetujui.
+ * Menyiapkan draft pembelian di tabel `pembelian` + `detail_pembelian`
+ * jika dipanggil secara eksplisit; persetujuan rekomendasi tidak memanggil layanan ini.
  *
  * Draft ini berstatus "draft" — tidak mengubah stok, tidak memposting jurnal.
  * Proses lanjutan (approve, GRN, posting) tetap dilakukan manual oleh modul Pembelian.
@@ -52,60 +52,116 @@ class DraftPembelianDariRekomendasiService
             ->where('jenis_pihak', 'entitas_lain')
             ->where('id_entitas_mitra', $idEntitasPenjual)
             ->first();
-
-        // Jika belum ada, buat otomatis
-        if (! $pihak) {
-            $namaDesa = $hasilSurplus->wilayah?->nama ?? "Desa id:{$idEntitasPenjual}";
-            $idPihak = DB::table('master_pihak')->insertGetId([
-                'id_entitas'      => $idEntitasPembeli,
-                'jenis_pihak'     => 'entitas_lain',
-                'id_entitas_mitra'=> $idEntitasPenjual,
-                'nama'            => $namaDesa,
-                'is_anggota'      => 0,
-                'is_active'       => 1,
-                'created_at'      => now(),
-                'updated_at'      => now(),
-            ]);
-        } else {
-            $idPihak = $pihak->id_pihak;
-        }
+        $idPihak = $pihak ? (int) $pihak->id_pihak : null;
+        $namaDesa = $hasilSurplus->wilayah?->nama ?? "Desa id:{$idEntitasPenjual}";
 
         // Gudang utama desa pembeli
         $idGudang = (int) DB::table('gudang')
             ->where('id_entitas', $idEntitasPembeli)
+            ->where('is_active', true)
+            ->orderBy('id_gudang')
             ->value('id_gudang');
 
         abort_unless($idGudang, 500, 'Gudang pembeli tidak ditemukan.');
 
-        // Unit usaha (Sembako = id:1 default)
-        $idUnitUsaha = 1;
-
-        // Barang yang sesuai komoditas di sisi entitas pembeli
+        // Barang yang sesuai komoditas di sisi entitas pembeli (prioritas milik entitas, fallback katalog global)
         $idKomoditas = (int) $hasilDefisit->id_komoditas;
         $barang = DB::table('master_barang')
             ->where('id_komoditas', $idKomoditas)
-            ->where('id_entitas', $idEntitasPembeli)
+            ->where(function ($query) use ($idEntitasPembeli): void {
+                $query->where('id_entitas', $idEntitasPembeli)
+                    ->orWhereNull('id_entitas');
+            })
             ->where('is_active', 1)
+            ->orderByRaw('CASE WHEN id_entitas IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('id_barang')
             ->first();
 
-        // Qty = abs(selisih defisit)
+        abort_unless($barang !== null, 422, 'Master barang untuk komoditas ini belum tersedia di entitas pembeli.');
+
+        // Unit usaha barang sudah menjadi acuan dari master_barang.
+        $idUnitUsaha = (int) $barang->id_unit_usaha;
+
+        abort_unless($idUnitUsaha > 0, 422, 'Unit usaha aktif belum tersedia untuk membuat draft pembelian.');
+
+        // Qty = abs(selisih defisit) & kode satuan dari kebutuhan_komoditas (fallback KG)
         $qty = abs((float) $hasilDefisit->selisih);
-        // Satuan KG dari entitas pembeli
+        $kodeSatuanKebutuhan = strtoupper(trim((string) (DB::table('kebutuhan_komoditas')
+            ->where('id_wilayah', $hasilDefisit->id_wilayah)
+            ->where('id_komoditas', $idKomoditas)
+            ->where('tahun', $hasilDefisit->tahun)
+            ->where('bulan', $hasilDefisit->bulan)
+            ->value('satuan') ?: 'KG')));
+
+        // Satuan dari entitas pembeli atau global (fallback ke satuan dasar barang)
         $idSatuan = (int) DB::table('satuan')
-            ->where('id_entitas', $idEntitasPembeli)
-            ->where('kode_satuan', 'KG')
+            ->where(function ($query) use ($idEntitasPembeli): void {
+                $query->where('id_entitas', $idEntitasPembeli)
+                    ->orWhereNull('id_entitas');
+            })
+            ->whereRaw('UPPER(TRIM(kode_satuan)) = ?', [$kodeSatuanKebutuhan])
+            ->where('is_active', true)
+            ->orderByRaw('CASE WHEN id_entitas IS NULL THEN 1 ELSE 0 END')
             ->value('id');
 
-        // Harga estimasi dari barang_per_koperasi (harga jual standar penjual sebagai acuan)
-        $hargaEstimasi = 0;
-        if ($barang) {
-            $bpk = DB::table('barang_per_koperasi')
+        if (! $idSatuan && $barang->id_satuan_dasar) {
+            $kodeSatuanDasar = DB::table('satuan')
+                ->where('id', $barang->id_satuan_dasar)
+                ->value('kode_satuan');
+            abort_unless(
+                strtoupper(trim((string) $kodeSatuanDasar)) === $kodeSatuanKebutuhan,
+                422,
+                "Satuan {$kodeSatuanKebutuhan} belum tersedia di master satuan."
+            );
+            $idSatuan = (int) $barang->id_satuan_dasar;
+        }
+
+        abort_unless($idSatuan > 0, 422, "Satuan {$kodeSatuanKebutuhan} belum tersedia di master satuan.");
+
+        $faktorKonversi = 1.0;
+        if ((int) $barang->id_satuan_dasar !== $idSatuan) {
+            $faktor = DB::table('konversi_satuan')
+                ->where('id_barang', $barang->id_barang)
+                ->where('id_satuan', $idSatuan)
+                ->value('faktor_ke_dasar');
+            abort_unless(
+                $faktor !== null && is_numeric($faktor) && (float) $faktor > 0,
+                422,
+                "Konversi satuan {$kodeSatuanKebutuhan} untuk barang ini belum tersedia."
+            );
+            $faktorKonversi = (float) $faktor;
+        }
+        $qtyDasar = round($qty * $faktorKonversi, 4);
+        abort_unless($qty > 0, 422, 'Jumlah kebutuhan defisit tidak valid.');
+
+        // Harga estimasi dari barang_per_koperasi milik PENJUAL (desa surplus), fallback pembeli jika penjual belum isi
+        $barangPenjual = DB::table('master_barang')
+            ->where('id_komoditas', $idKomoditas)
+            ->where(function ($query) use ($idEntitasPenjual): void {
+                $query->where('id_entitas', $idEntitasPenjual)
+                    ->orWhereNull('id_entitas');
+            })
+            ->where('is_active', 1)
+            ->orderByRaw('CASE WHEN id_entitas IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('id_barang')
+            ->first();
+
+        $hargaEstimasi = 0.0;
+        if ($barangPenjual) {
+            $bpkPenjual = DB::table('barang_per_koperasi')
+                ->where('id_entitas', $idEntitasPenjual)
+                ->where('id_barang', $barangPenjual->id_barang)
+                ->first();
+            $hargaEstimasi = $bpkPenjual ? (float) $bpkPenjual->harga_jual_standar : 0.0;
+        }
+        if ($hargaEstimasi <= 0) {
+            $bpkPembeli = DB::table('barang_per_koperasi')
                 ->where('id_entitas', $idEntitasPembeli)
                 ->where('id_barang', $barang->id_barang)
                 ->first();
-            $hargaEstimasi = $bpk ? (float) $bpk->harga_jual_standar : 0;
+            $hargaEstimasi = $bpkPembeli ? (float) $bpkPembeli->harga_jual_standar : 0.0;
         }
-        $subtotal = $qty * $hargaEstimasi;
+        $subtotal = round($qty * $hargaEstimasi, 2);
 
         // Generate kode pembelian: PBL-YYYYMM-XXXX
         $prefix = 'PBL-' . now()->format('Ym') . '-';
@@ -121,10 +177,23 @@ class DraftPembelianDariRekomendasiService
         $kodePembelian = $prefix . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
 
         return DB::transaction(function () use (
-            $idEntitasPembeli, $kodePembelian, $idPihak, $idUnitUsaha, $idGudang,
-            $barang, $idSatuan, $qty, $hargaEstimasi, $subtotal,
-            $rekomendasi, $hasilDefisit
+            $idEntitasPembeli, $idEntitasPenjual, $namaDesa, $kodePembelian, $idPihak, $idUnitUsaha, $idGudang,
+            $barang, $idSatuan, $qty, $faktorKonversi, $qtyDasar, $hargaEstimasi, $subtotal,
+            $rekomendasi, $hasilDefisit, $kodeSatuanKebutuhan
         ): int {
+            if ($idPihak === null) {
+                $idPihak = DB::table('master_pihak')->insertGetId([
+                    'id_entitas' => $idEntitasPembeli,
+                    'jenis_pihak' => 'entitas_lain',
+                    'id_entitas_mitra' => $idEntitasPenjual,
+                    'nama' => $namaDesa,
+                    'is_anggota' => 0,
+                    'is_active' => 1,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
             $idPembelian = DB::table('pembelian')->insertGetId([
                 'id_entitas'         => $idEntitasPembeli,
                 'kode_pembelian'     => $kodePembelian,
@@ -147,28 +216,23 @@ class DraftPembelianDariRekomendasiService
                 'updated_at'         => now(),
             ]);
 
-            // Detail pembelian — hanya jika barang ditemukan
-            if ($barang && $idSatuan) {
-                DB::table('detail_pembelian')->insert([
-                    'id_pembelian'       => $idPembelian,
-                    'id_barang'          => $barang->id_barang,
-                    'id_satuan_input'    => $idSatuan,
-                    'qty_input'          => $qty,
-                    'faktor_konversi'    => 1.0,
-                    'qty_dasar'          => $qty,
-                    'harga_satuan_input' => $hargaEstimasi,
-                    'subtotal'           => $subtotal,
-                ]);
-            }
+            DB::table('detail_pembelian')->insert([
+                'id_pembelian'       => $idPembelian,
+                'id_barang'          => $barang->id_barang,
+                'id_satuan_input'    => $idSatuan,
+                'qty_input'          => $qty,
+                'faktor_konversi'    => $faktorKonversi,
+                'qty_dasar'          => $qtyDasar,
+                'harga_satuan_input' => $hargaEstimasi,
+                'subtotal'           => $subtotal,
+            ]);
 
-            // Simpan id_pembelian ke rekomendasi (tambah kolom nanti, cukup catatan dulu)
-            // Kita update catatan_penyetuju agar traceable
             DB::table('rekomendasi_pengadaan_desa')
                 ->where('id_rekomendasi', $rekomendasi->id_rekomendasi)
                 ->update(['catatan_penyetuju' =>
                     'Draft pembelian dibuat: '.$kodePembelian.
                     ' | Komoditas: '.($hasilDefisit->komoditas?->nama ?? 'unknown').
-                    ' | Qty: '.$qty.' KG']);
+                    ' | Qty: '.$qty.' '.$kodeSatuanKebutuhan]);
 
             return $idPembelian;
         });

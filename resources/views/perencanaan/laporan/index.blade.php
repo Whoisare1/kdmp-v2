@@ -2,10 +2,18 @@
     <div class="mx-auto max-w-6xl space-y-5">
 
         {{-- Header --}}
-        <div>
-            <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan</p>
-            <h1 class="mt-1 font-display text-2xl font-semibold text-ink-900">Report Surplus &amp; Defisit</h1>
-            <p class="mt-1 text-sm text-ink-600">Hasil kalkulasi terbaru yang sudah disetujui untuk desa dan periode yang dipilih.</p>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan</p>
+                <h1 class="mt-1 font-display text-2xl font-semibold text-ink-900">Report Surplus &amp; Defisit</h1>
+                <p class="mt-1 text-sm text-ink-600">Hasil kalkulasi terbaru yang sudah disetujui untuk desa dan periode yang dipilih.</p>
+            </div>
+            @unless ($isKomparasi)
+                <a href="{{ route('perencanaan.rekomendasi-pengadaan.index') }}"
+                   class="inline-flex items-center gap-1.5 rounded-sm border border-merah-300 bg-merah-50 px-3 py-2 text-xs font-semibold text-merah-700 hover:bg-merah-100">
+                    Lihat rekomendasi pengadaan &rarr;
+                </a>
+            @endunless
         </div>
 
         {{-- Filter --}}

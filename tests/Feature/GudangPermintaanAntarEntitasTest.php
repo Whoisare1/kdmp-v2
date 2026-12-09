@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Pengguna;
+use App\Models\Peran;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -70,6 +71,12 @@ class GudangPermintaanAntarEntitasTest extends TestCase
             'password' => 'password',
             'is_active' => true,
         ]);
+        $roleAdminGudang = Peran::firstOrCreate(
+            ['kode' => 'admin_gudang'],
+            ['nama' => 'Admin Gudang']
+        );
+        $this->pengaju->peran()->attach($roleAdminGudang->id_peran);
+        $this->penerima->peran()->attach($roleAdminGudang->id_peran);
 
         $this->idPermintaan = DB::table('permintaan_antar_entitas_gudang')->insertGetId([
             'id_entitas_pengaju' => $idEntitasPengaju,
@@ -102,22 +109,55 @@ class GudangPermintaanAntarEntitasTest extends TestCase
         $response->assertRedirect('/gudang/pencocokan-surplus-defisit');
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
             'id_permintaan_gudang' => $this->idPermintaan,
-            'status' => 'disetujui',
+            'status' => 'terkirim',
+            'id_persetujuan_penerima' => $this->penerima->id,
         ]);
         $this->assertSame($jumlahBarisStokSebelum, DB::table('stok')->count());
     }
 
-    public function test_entitas_pengaju_tidak_dapat_menanggapi_permintaan_miliknya(): void
+    public function test_super_admin_memakai_entitas_aktif_saat_menyetujui_permintaan(): void
+    {
+        $superAdmin = Pengguna::query()->create([
+            'id_entitas' => null,
+            'nama' => 'Super Admin Dummy',
+            'email' => 'super-admin-'.bin2hex(random_bytes(5)).'@example.test',
+            'password' => 'password',
+            'is_active' => true,
+        ]);
+        $roleSuperAdmin = Peran::firstOrCreate(
+            ['kode' => 'super_admin'],
+            ['nama' => 'Super Admin']
+        );
+        $superAdmin->peran()->attach($roleSuperAdmin->id_peran);
+
+        $this->actingAs($superAdmin)
+            ->withSession(['entitas_aktif_pilihan' => $this->penerima->id_entitas])
+            ->from('/gudang/pencocokan-surplus-defisit')
+            ->patch(route('gudang.permintaan-antar-entitas.respond', $this->idPermintaan), [
+                'status' => 'disetujui',
+            ])
+            ->assertRedirect('/gudang/pencocokan-surplus-defisit');
+
+        $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
+            'id_permintaan_gudang' => $this->idPermintaan,
+            'id_persetujuan_penerima' => $superAdmin->id,
+            'status' => 'terkirim',
+        ]);
+    }
+
+    public function test_entitas_pengaju_dapat_menyetujui_sisinya_sendiri(): void
     {
         $response = $this->actingAs($this->pengaju)
+            ->from('/gudang/pencocokan-surplus-defisit')
             ->patch(route('gudang.permintaan-antar-entitas.respond', $this->idPermintaan), [
                 'status' => 'disetujui',
             ]);
 
-        $response->assertStatus(404);
+        $response->assertRedirect('/gudang/pencocokan-surplus-defisit');
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
             'id_permintaan_gudang' => $this->idPermintaan,
             'status' => 'terkirim',
+            'id_persetujuan_pengaju' => $this->pengaju->id,
         ]);
     }
 

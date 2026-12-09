@@ -5,17 +5,16 @@ namespace Tests\Feature;
 use App\Models\Master\Komoditas;
 use App\Models\Pengguna;
 use App\Models\Perencanaan\DemografiDesa;
-use App\Models\Perencanaan\HasilKalkulasi;
-use App\Models\Perencanaan\KebutuhanKomoditas;
 use App\Models\Perencanaan\KetersediaanKomoditas;
-use App\Models\Perencanaan\StandarKebutuhanKomoditas;
+use App\Models\Survei\DemografiNarasumber;
 use App\Models\Survei\Jawaban;
 use App\Models\Survei\ModulSurvei;
+use App\Models\Survei\NarasumberSesi;
 use App\Models\Survei\Pertanyaan;
+use App\Models\Survei\ProduksiNarasumber;
 use App\Models\Survei\SesiSurvei;
 use App\Models\Tenant\Entitas;
 use App\Models\Tenant\Wilayah;
-use App\Services\Perencanaan\KalkulasiKebutuhanService;
 use App\Services\Survei\SurveySyncService;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -191,12 +190,72 @@ class SurveySyncBridgeTest extends TestCase
         $this->assertEquals($sesi2->id, $balitaUpdate->id_sesi_survei);
     }
 
-    /**
-     * Test Skenario C: Sesi 3 Standar Konsumsi dengan satuan "kg/orang/bulan".
-     * Memastikan standar_kebutuhan_komoditas tersimpan dengan satuan_periode = 'bulanan',
-     * dan hitungKebutuhan() menggunakan faktor_hari = 1 (TIDAK dikalikan 30/hari).
-     */
-    public function test_sesi_3_standar_konsumsi_bulanan_dan_formula_kalkulasi(): void
+    public function test_formulir_survei_aktif_menyinkronkan_demografi_dan_produksi_bulanan(): void
+    {
+        $sesi = SesiSurvei::create([
+            'id_petugas' => $this->petugasTest->id,
+            'id_wilayah' => $this->wilayahTest->id,
+            'tahun' => 2098,
+            'tanggal_survei' => '2098-01-10',
+            'status' => 'disetujui',
+        ]);
+        $narasumber = NarasumberSesi::create([
+            'id_sesi' => $sesi->id,
+            'nama_narasumber' => 'Narasumber Aktif',
+            'kategori' => 'Kepala Desa',
+            'status' => 'lengkap',
+        ]);
+        DemografiNarasumber::create([
+            'id_narasumber' => $narasumber->id_narasumber,
+            'id_sesi' => $sesi->id,
+            'jumlah_kk' => 10,
+            'kelompok_umur' => 'Balita',
+            'jumlah_laki' => 7,
+            'jumlah_perempuan' => 8,
+        ]);
+        ProduksiNarasumber::create([
+            'id_sesi' => $sesi->id,
+            'id_narasumber' => $narasumber->id_narasumber,
+            'id_komoditas' => Komoditas::where('nama', 'Beras')->value('id'),
+            'jumlah_produksi' => 16,
+            'satuan' => 'kg',
+            'jumlah_produksi_kg' => 16,
+            'periode' => 'Tahunan',
+            'bulan_panen_json' => ['months' => ['Jan', 'Mar'], 'monthly_qty' => ['Jan' => 12, 'Mar' => 4]],
+            'jumlah_dijual' => 0,
+            'jumlah_dikonsumsi_sendiri' => 0,
+        ]);
+
+        $result = app(SurveySyncService::class)->syncSesi($sesi);
+
+        $this->assertSame(1, $result['demografi_updated']);
+        $this->assertSame(2, $result['ketersediaan_updated']);
+        $this->assertSame(0, $result['standar_updated']);
+        $this->assertDatabaseHas('demografi_desa', [
+            'id_wilayah' => $this->wilayahTest->id,
+            'tahun' => 2098,
+            'kelompok_umur' => 'balita',
+            'jumlah_penduduk' => 15,
+        ]);
+        $this->assertDatabaseHas('ketersediaan_komoditas', [
+            'id_wilayah' => $this->wilayahTest->id,
+            'id_komoditas' => Komoditas::where('nama', 'Beras')->value('id'),
+            'tahun' => 2098,
+            'bulan' => 1,
+            'jumlah_produksi' => 12,
+            'satuan' => 'kg',
+        ]);
+        $this->assertDatabaseHas('ketersediaan_komoditas', [
+            'id_wilayah' => $this->wilayahTest->id,
+            'id_komoditas' => Komoditas::where('nama', 'Beras')->value('id'),
+            'tahun' => 2098,
+            'bulan' => 3,
+            'jumlah_produksi' => 4,
+            'satuan' => 'kg',
+        ]);
+    }
+
+    public function test_sesi_3_tetap_dikelola_manual_dan_tidak_disinkronkan_ke_standar_kebutuhan(): void
     {
         $komoditas = Komoditas::firstOrCreate(
             ['nama' => 'Jagung Pipil Test'],
@@ -216,7 +275,6 @@ class SurveySyncBridgeTest extends TestCase
             ['teks_pertanyaan' => 'Standar Konsumsi Bulanan', 'tipe_jawaban' => 'json']
         );
 
-        // Standar bulanan per orang: balita 3.0 kg/bln, dewasa 10.0 kg/bln
         Jawaban::create([
             'id_sesi' => $sesi->id,
             'id_modul' => $this->modulKonsum->id,
@@ -236,61 +294,13 @@ class SurveySyncBridgeTest extends TestCase
             'sumber' => 'manual',
         ]);
 
-        // Siapkan juga data demografi: 100 balita, 200 dewasa
-        DemografiDesa::updateOrCreate(
-            ['id_wilayah' => $this->wilayahTest->id, 'tahun' => 2026, 'kelompok_umur' => 'balita'],
-            ['jumlah_penduduk' => 100, 'id_sesi_survei' => $sesi->id]
-        );
-        DemografiDesa::updateOrCreate(
-            ['id_wilayah' => $this->wilayahTest->id, 'tahun' => 2026, 'kelompok_umur' => 'dewasa'],
-            ['jumlah_penduduk' => 200, 'id_sesi_survei' => $sesi->id]
-        );
-        foreach (['anak', 'remaja', 'lansia'] as $kelompokUmur) {
-            DemografiDesa::updateOrCreate(
-                ['id_wilayah' => $this->wilayahTest->id, 'tahun' => 2026, 'kelompok_umur' => $kelompokUmur],
-                ['jumlah_penduduk' => 0, 'id_sesi_survei' => $sesi->id]
-            );
-        }
+        $result = app(SurveySyncService::class)->syncSesi($sesi);
 
-        $syncService = app(SurveySyncService::class);
-        $syncService->syncSesi($sesi);
-
-        // Verifikasi standar_kebutuhan_komoditas
-        $standarBalita = StandarKebutuhanKomoditas::where('id_komoditas', $komoditas->id)
-            ->where('kelompok_umur', 'balita')
-            ->where('satuan_periode', 'bulanan')
-            ->latest('berlaku_mulai')
-            ->first();
-
-        $this->assertNotNull($standarBalita);
-        $this->assertEquals(3.0, (float) $standarBalita->per_kapita_harian);
-        $this->assertEquals('bulanan', $standarBalita->satuan_periode);
-
-        // Jalankan Kalkulasi Kebutuhan untuk Bulan 9 (September = 30 hari)
-        $kalkulasiService = app(KalkulasiKebutuhanService::class);
-        $kalkulasiService->hitungKebutuhan($this->wilayahTest->id, 2026, 9, $komoditas->id);
-
-        // Cek kebutuhan bulanan balita: 100 orang * 3.0 kg/bln * faktor_hari(1) = 300 kg (BUKAN 100 * 3 * 30 = 9000 kg)
-        $kebutuhanBalita = KebutuhanKomoditas::where('id_wilayah', $this->wilayahTest->id)
-            ->where('id_komoditas', $komoditas->id)
-            ->where('tahun', 2026)
-            ->where('bulan', 9)
-            ->where('kelompok_umur', 'balita')
-            ->first();
-
-        $this->assertNotNull($kebutuhanBalita);
-        $this->assertEquals(300.0, (float) $kebutuhanBalita->kebutuhan_bulanan);
-
-        // Cek kebutuhan dewasa: 200 orang * 10.0 kg/bln * 1 = 2000 kg
-        $kebutuhanDewasa = KebutuhanKomoditas::where('id_wilayah', $this->wilayahTest->id)
-            ->where('id_komoditas', $komoditas->id)
-            ->where('tahun', 2026)
-            ->where('bulan', 9)
-            ->where('kelompok_umur', 'dewasa')
-            ->first();
-
-        $this->assertNotNull($kebutuhanDewasa);
-        $this->assertEquals(2000.0, (float) $kebutuhanDewasa->kebutuhan_bulanan);
+        $this->assertSame(0, $result['standar_updated']);
+        $this->assertDatabaseMissing('standar_kebutuhan_komoditas', [
+            'id_komoditas' => $komoditas->id,
+            'kelompok_umur' => 'balita',
+        ]);
     }
 
     /**
@@ -420,45 +430,43 @@ class SurveySyncBridgeTest extends TestCase
      */
     public function test_post_sinkron_survey_via_controller_berhasil(): void
     {
-        $entitasA = Entitas::where('id_wilayah', 1)->first() ?? Entitas::firstOrCreate(
-            ['kode_entitas' => 'KDMP-A'],
-            [
-                'nama_entitas' => 'Koperasi KDMP A Test',
+        $entitasA = Entitas::where('id_wilayah', $this->wilayahTest->id)->first();
+        if (! $entitasA) {
+            $entitasA = Entitas::create([
+                'kode_entitas' => 'SYNC-BRIDGE-TEST',
+                'nama_entitas' => 'Koperasi Sinkronisasi Test',
                 'jenis_entitas' => 'koperasi',
-                'id_wilayah' => 1,
+                'id_wilayah' => $this->wilayahTest->id,
                 'tahun_buku_awal' => 2026,
                 'status' => 'APPROVED',
                 'is_active' => true,
-            ]
-        );
-        if ($entitasA->kode_entitas !== 'KDMP-A') {
-            $entitasA->update(['kode_entitas' => 'KDMP-A']);
+            ]);
         }
 
         $user = Pengguna::firstOrCreate(
-            ['email' => 'manajer@kdmp-a.test'],
+            ['email' => 'survey.sync.controller@kdmp.local'],
             [
-                'nama' => 'Manajer A Test',
+                'nama' => 'Petugas Sinkronisasi Test',
                 'id_entitas' => $entitasA->id_entitas,
                 'password' => bcrypt('secret'),
                 'is_active' => true,
             ]
         );
+        if ((int) $user->id_entitas !== (int) $entitasA->id_entitas) {
+            $user->update(['id_entitas' => $entitasA->id_entitas]);
+        }
 
         $peranSurveyor = \App\Models\Peran::firstOrCreate(
             ['kode' => 'surveyor'],
             ['nama' => 'Surveyor']
         );
         $idPeran = $peranSurveyor->id_peran ?? $peranSurveyor->id;
-        if (! DB::table('pengguna_peran')->where('id_pengguna', $user->id)->where('id_peran', $idPeran)->exists()) {
-            DB::table('pengguna_peran')->insert(['id_pengguna' => $user->id, 'id_peran' => $idPeran]);
-        }
+        $user->peran()->syncWithoutDetaching([$idPeran]);
         $this->assertNotNull($user);
 
-        // Buat sesi survei untuk Desa Mekar Jaya (Wilayah ID 1)
         $sesi = SesiSurvei::create([
             'id_petugas' => $user->id,
-            'id_wilayah' => 1,
+            'id_wilayah' => $this->wilayahTest->id,
             'tahun' => 2026,
             'tanggal_survei' => '2026-08-25',
             'status' => 'disetujui',
@@ -484,7 +492,7 @@ class SurveySyncBridgeTest extends TestCase
         $response->assertRedirect();
         $response->assertSessionHas('status');
 
-        $balita = DemografiDesa::where('id_wilayah', 1)
+        $balita = DemografiDesa::where('id_wilayah', $this->wilayahTest->id)
             ->where('tahun', 2026)
             ->where('kelompok_umur', 'balita')
             ->first();
@@ -498,40 +506,37 @@ class SurveySyncBridgeTest extends TestCase
      */
     public function test_tenant_isolation_mencegah_sinkronisasi_lintas_koperasi(): void
     {
-        $entitasA = Entitas::where('id_wilayah', 1)->first() ?? Entitas::firstOrCreate(
-            ['kode_entitas' => 'KDMP-A'],
-            [
-                'nama_entitas' => 'Koperasi KDMP A Test',
+        $wilayahB = Wilayah::firstOrCreate(
+            ['nama' => 'Desa Tenant B Uji Sinkronisasi'],
+            ['tingkat' => 'desa', 'is_active' => true]
+        );
+        $entitasA = Entitas::where('id_wilayah', $this->wilayahTest->id)->first();
+        if (! $entitasA) {
+            $entitasA = Entitas::create([
+                'kode_entitas' => 'SYNC-ISOLATION-A',
+                'nama_entitas' => 'Koperasi Tenant A Uji Sinkronisasi',
                 'jenis_entitas' => 'koperasi',
-                'id_wilayah' => 1,
+                'id_wilayah' => $this->wilayahTest->id,
                 'tahun_buku_awal' => 2026,
                 'status' => 'APPROVED',
                 'is_active' => true,
-            ]
-        );
-        if ($entitasA->kode_entitas !== 'KDMP-A') {
-            $entitasA->update(['kode_entitas' => 'KDMP-A']);
+            ]);
         }
 
-        $entitasB = Entitas::where('id_wilayah', 2)->first() ?? Entitas::firstOrCreate(
-            ['kode_entitas' => 'KDMP-B'],
-            [
-                'nama_entitas' => 'Koperasi KDMP B Test',
+        $entitasB = Entitas::where('id_wilayah', $wilayahB->id)->first();
+        if (! $entitasB) {
+            $entitasB = Entitas::create([
+                'kode_entitas' => 'SYNC-ISOLATION-B',
+                'nama_entitas' => 'Koperasi Tenant B Uji Sinkronisasi',
                 'jenis_entitas' => 'koperasi',
-                'id_wilayah' => 2,
+                'id_wilayah' => $wilayahB->id,
                 'tahun_buku_awal' => 2026,
                 'status' => 'APPROVED',
                 'is_active' => true,
-            ]
-        );
-        if ($entitasB->kode_entitas !== 'KDMP-B') {
-            $entitasB->update(['kode_entitas' => 'KDMP-B']);
+            ]);
         }
 
         $this->assertNotNull($entitasA);
-        $this->assertNotNull($entitasB);
-
-        // Buat sesi milik Wilayah Koperasi B
         $sesiB = SesiSurvei::create([
             'id_petugas' => $this->petugasTest->id,
             'id_wilayah' => $entitasB->id_wilayah,

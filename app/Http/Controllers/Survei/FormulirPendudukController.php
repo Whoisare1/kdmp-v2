@@ -57,6 +57,6 @@ class FormulirPendudukController extends Controller
             $validated
         );
 
-        return redirect()->route('survei.formulir.penduduk')->with('success', "Data demografi penduduk {$desaAktif->nama} tahun {$validated['tahun']} berhasil disimpan!");
+        return redirect()->route('pendataan.penduduk.index')->with('success', "Data demografi penduduk {$desaAktif->nama} tahun {$validated['tahun']} berhasil disimpan!");
     }
 }

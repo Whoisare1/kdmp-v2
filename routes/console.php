@@ -17,6 +17,9 @@ Schedule::command('jurnal:proses-gudang')->everyMinute();
 // Cek stok minimum dan kirim notifikasi ke admin_gudang setiap jam
 Schedule::command('gudang:cek-stok-minimum')->hourly();
 
+// Lepaskan reservasi stok surplus yang sudah kedaluwarsa
+Schedule::command('gudang:lepaskan-reservasi-surplus')->everyMinute();
+
 // Penyusutan Aset Tetap V2 otomatis tiap akhir bulan + catch-up harian untuk bulan yang sudah selesai
 Schedule::command('akuntansi:proses-penyusutan --catch-up')->lastDayOfMonth('23:30');
 Schedule::command('akuntansi:proses-penyusutan --otomatis')->dailyAt('01:30');

@@ -11,7 +11,6 @@ use App\Models\Perencanaan\PermintaanPengadaan;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KebutuhanKomoditas;
 use App\Models\Perencanaan\KetersediaanKomoditas;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -42,10 +41,9 @@ class NeracaKomoditasController extends ModuleCrudController
         $kategori = $request->query('kategori');
 
         $query = HasilKalkulasi::with(['wilayah', 'komoditas'])
+            ->resmiTerbaru()
             ->where('id_wilayah', $idWilayah)
             ->where('tahun', $tahun);
-
-        $this->onlyLatestVersion($query);
 
         if ($bulan !== null) {
             $query->where('bulan', $bulan);
@@ -92,13 +90,12 @@ class NeracaKomoditasController extends ModuleCrudController
 
         // Ringkasan status neraca
         $baseQuery = HasilKalkulasi::where('id_wilayah', $idWilayah)
+            ->resmiTerbaru()
             ->where('tahun', $tahun)
             ->when($bulan, fn ($q) => $q->where('bulan', $bulan));
         if ($kategori !== null) {
             $baseQuery->whereHas('komoditas', fn ($komoditasQuery) => $komoditasQuery->where('kategori', $kategori));
         }
-
-        $this->onlyLatestVersion($baseQuery);
 
         $totalSurplus = (clone $baseQuery)->where('status_surplus_defisit', 'surplus')->count();
         $totalDefisit = (clone $baseQuery)->where('status_surplus_defisit', 'defisit')->count();
@@ -145,18 +142,12 @@ class NeracaKomoditasController extends ModuleCrudController
         ]);
     }
 
-    private function onlyLatestVersion(Builder $query): Builder
-    {
-        return $query->whereRaw(
-            'hasil_kalkulasi.versi = (SELECT MAX(h2.versi) FROM hasil_kalkulasi h2 WHERE h2.id_wilayah = hasil_kalkulasi.id_wilayah AND h2.id_komoditas = hasil_kalkulasi.id_komoditas AND h2.tahun = hasil_kalkulasi.tahun AND h2.bulan = hasil_kalkulasi.bulan)'
-        );
-    }
-
     public function show(int|string $id): View
     {
         $idWilayah = $this->wilayahAktifId();
         $hasil = HasilKalkulasi::with(['wilayah', 'komoditas', 'unitUsahaRekomendasi'])
             ->where('id_wilayah', $idWilayah)
+            ->resmiTerbaru()
             ->findOrFail($id);
 
         $rincianKebutuhan = KebutuhanKomoditas::with('standar')
@@ -197,6 +188,7 @@ class NeracaKomoditasController extends ModuleCrudController
         $idWilayah = $this->wilayahAktifId();
         $hasil = HasilKalkulasi::query()
             ->where('id_wilayah', $idWilayah)
+            ->resmiTerbaru()
             ->whereKey($id)
             ->where('status_surplus_defisit', 'surplus')
             ->with('komoditas')

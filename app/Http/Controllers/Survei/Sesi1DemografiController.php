@@ -7,6 +7,7 @@ use App\Models\Survei\SesiSurvei;
 use App\Models\Survei\NarasumberSesi;
 use App\Models\Survei\DemografiNarasumber;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Illuminate\Http\RedirectResponse;
 
@@ -17,12 +18,19 @@ class Sesi1DemografiController extends Controller
     private function checkHakAksesWilayah(SesiSurvei $sesi): void
     {
         $user = auth()->user();
-        if ($user && $user->id_entitas) {
-            $userWilayahId = $user->entitas?->id_wilayah;
-            if ($userWilayahId && (int) $sesi->id_wilayah !== (int) $userWilayahId) {
-                abort(403, 'Anda tidak memiliki hak akses untuk mengelola sesi survei desa ini.');
-            }
-        }
+        $idEntitasAktif = $user?->id_entitas
+            ?? request()->session()->get('entitas_aktif_pilihan')
+            ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null);
+        abort_unless($idEntitasAktif, 403, 'Entitas aktif belum dipilih.');
+
+        $idWilayahAktif = DB::table('entitas')
+            ->where('id_entitas', $idEntitasAktif)
+            ->value('id_wilayah');
+        abort_unless(
+            $idWilayahAktif && (int) $sesi->id_wilayah === (int) $idWilayahAktif,
+            403,
+            'Anda tidak memiliki hak akses untuk mengelola sesi survei desa ini.'
+        );
     }
 
     // ─── Halaman Utama Sesi 1 ────────────────────────────────────────────────
@@ -62,6 +70,8 @@ class Sesi1DemografiController extends Controller
 
     public function storeNarasumber(Request $request, SesiSurvei $sesi): RedirectResponse
     {
+        $this->checkHakAksesWilayah($sesi);
+
         $validated = $request->validate([
             'nama_narasumber' => 'required|string|max:100',
             'kategori'        => 'required|in:' . implode(',', NarasumberSesi::KATEGORI_LIST),
@@ -88,6 +98,7 @@ class Sesi1DemografiController extends Controller
 
     public function showNarasumber(SesiSurvei $sesi, NarasumberSesi $narasumber): View
     {
+        $this->checkHakAksesWilayah($sesi);
         abort_if($narasumber->id_sesi !== $sesi->id, 403);
 
         $sesi->load('wilayah.parent.parent');
@@ -118,6 +129,7 @@ class Sesi1DemografiController extends Controller
 
     public function storeDemografi(Request $request, SesiSurvei $sesi, NarasumberSesi $narasumber): RedirectResponse
     {
+        $this->checkHakAksesWilayah($sesi);
         abort_if($narasumber->id_sesi !== $sesi->id, 403);
 
         $validated = $request->validate([
@@ -179,6 +191,7 @@ class Sesi1DemografiController extends Controller
     // ─── Edit Info Narasumber ────────────────────────────────────────────────
     public function updateNarasumber(Request $request, SesiSurvei $sesi, NarasumberSesi $narasumber): RedirectResponse
     {
+        $this->checkHakAksesWilayah($sesi);
         abort_if($narasumber->id_sesi !== $sesi->id, 403);
 
         $validated = $request->validate([
@@ -199,6 +212,8 @@ class Sesi1DemografiController extends Controller
 
     public function simpanDraft(Request $request, SesiSurvei $sesi): RedirectResponse
     {
+        $this->checkHakAksesWilayah($sesi);
+
         $validated = $request->validate([
             'jumlah_kk_verifikasi' => 'nullable|integer|min:0',
         ]);
@@ -217,6 +232,7 @@ class Sesi1DemografiController extends Controller
 
     public function destroyNarasumber(SesiSurvei $sesi, NarasumberSesi $narasumber): RedirectResponse
     {
+        $this->checkHakAksesWilayah($sesi);
         abort_if($narasumber->id_sesi !== $sesi->id, 403);
 
         $nama = $narasumber->nama_narasumber;
@@ -234,6 +250,8 @@ class Sesi1DemografiController extends Controller
 
     public function selesaikan(Request $request, SesiSurvei $sesi): RedirectResponse
     {
+        $this->checkHakAksesWilayah($sesi);
+
         $validated = $request->validate([
             'konfirmasi'           => 'required|accepted',
             'jumlah_kk_verifikasi' => 'nullable|integer|min:0',

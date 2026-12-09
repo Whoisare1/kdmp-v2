@@ -3,6 +3,7 @@
 namespace App\Models\Perencanaan;
 
 use App\Models\Master\Barang;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
 
 class PermintaanPengadaanDetail extends Model
@@ -19,5 +20,10 @@ class PermintaanPengadaanDetail extends Model
     public function barang()
     {
         return $this->belongsTo(Barang::class, 'id_barang', 'id_barang');
+    }
+
+    public function hasil(): BelongsTo
+    {
+        return $this->belongsTo(HasilKalkulasi::class, 'id_hasil', 'id_hasil');
     }
 }
