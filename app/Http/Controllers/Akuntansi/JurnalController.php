@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Akuntansi;
 use App\Http\Controllers\Controller;
 use App\Models\Akuntansi\Coa;
 use App\Models\Akuntansi\Jurnal;
+use App\Models\Keuangan\Hutang;
 use App\Models\Keuangan\KasTransaksi;
+use App\Models\Keuangan\Pelunasan;
+use App\Models\Keuangan\Piutang;
 use App\Models\Master\KasBank;
 use App\Services\Finance\GudangJurnalService;
 use App\Services\Finance\JurnalService;
@@ -194,6 +197,13 @@ class JurnalController extends Controller
                 ? " {$asetDilepas} aset tetap terkait otomatis ditandai dilepas."
                 : '';
 
+            // Jika nota asli berasal dari Pelunasan Piutang/Hutang (TPI-/BHU-),
+            // kembalikan nilai_terbayar & status pada buku pembantu agar tetap sinkron dengan Buku Besar.
+            $pembantuDikembalikan = $this->kembalikanPelunasanDariNotaBalik($idEntitas, $notaAsli, $notaPembalik, $alasan);
+            $infoPelunasanBalik = $pembantuDikembalikan > 0
+                ? " {$pembantuDikembalikan} catatan piutang/hutang terkait otomatis dikembalikan statusnya."
+                : '';
+
             $barisBaru = Jurnal::where('id_entitas', $idEntitas)
                 ->where('nota', $notaPembalik)
                 ->orderBy('id_jurnal')
@@ -201,11 +211,11 @@ class JurnalController extends Controller
 
             if ($barisBaru) {
                 return redirect()->route('akuntansi.jurnal.show', $barisBaru->id_jurnal)
-                    ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting! Pengaruh nota {$notaAsli} kini sudah dinetralkan.{$infoAsetBalik}");
+                    ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting! Pengaruh nota {$notaAsli} kini sudah dinetralkan.{$infoAsetBalik}{$infoPelunasanBalik}");
             }
 
             return redirect()->route('akuntansi.jurnal.index')
-                ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting!{$infoAsetBalik}");
+                ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting!{$infoAsetBalik}{$infoPelunasanBalik}");
         } catch (\Throwable $e) {
             return redirect()->back()->with('error', 'Gagal membuat jurnal pembalik: ' . $e->getMessage());
         }
@@ -214,6 +224,80 @@ class JurnalController extends Controller
     private function formatNotaPembalik(string $notaAsli): string
     {
         return substr('REV-' . $notaAsli, 0, 50);
+    }
+
+    /**
+     * Kembalikan nilai_terbayar & status buku pembantu piutang/hutang jika nota pelunasan dibalik.
+     */
+    private function kembalikanPelunasanDariNotaBalik(int $idEntitas, string $notaAsli, string $notaPembalik, string $alasan): int
+    {
+        return DB::transaction(function () use ($idEntitas, $notaAsli, $notaPembalik, $alasan): int {
+            $pelunasan = Pelunasan::withoutGlobalScopes()
+                ->with('detail')
+                ->where('id_entitas', $idEntitas)
+                ->where('kode_pelunasan', $notaAsli)
+                ->where('status_posting', 'T')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $pelunasan) {
+                return 0;
+            }
+
+            $dikembalikan = 0;
+
+            foreach ($pelunasan->detail as $detail) {
+                $nilaiBayar = (float) $detail->nilai_bayar;
+
+                if ($detail->id_piutang) {
+                    $piutang = Piutang::withoutGlobalScopes()
+                        ->where('id_entitas', $idEntitas)
+                        ->where('id_piutang', $detail->id_piutang)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($piutang) {
+                        $terbayarBaru = max(0.0, round((float) $piutang->nilai_terbayar - $nilaiBayar, 2));
+                        $nilaiAwal = (float) $piutang->nilai_awal;
+                        $piutang->update([
+                            'nilai_terbayar' => $terbayarBaru,
+                            'status' => $terbayarBaru >= $nilaiAwal - 0.001
+                                ? 'lunas'
+                                : ($terbayarBaru > 0.001 ? 'sebagian' : 'belum_lunas'),
+                        ]);
+                        $dikembalikan++;
+                    }
+                }
+
+                if ($detail->id_hutang) {
+                    $hutang = Hutang::withoutGlobalScopes()
+                        ->where('id_entitas', $idEntitas)
+                        ->where('id_hutang', $detail->id_hutang)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($hutang) {
+                        $terbayarBaru = max(0.0, round((float) $hutang->nilai_terbayar - $nilaiBayar, 2));
+                        $nilaiAwal = (float) $hutang->nilai_awal;
+                        $hutang->update([
+                            'nilai_terbayar' => $terbayarBaru,
+                            'status' => $terbayarBaru >= $nilaiAwal - 0.001
+                                ? 'lunas'
+                                : ($terbayarBaru > 0.001 ? 'sebagian' : 'belum_lunas'),
+                        ]);
+                        $dikembalikan++;
+                    }
+                }
+            }
+
+            $catatanBaru = trim(($pelunasan->catatan ? $pelunasan->catatan . ' | ' : '') . "Dibalik via {$notaPembalik}: {$alasan}");
+            $pelunasan->update([
+                'status_posting' => 'F',
+                'catatan' => $catatanBaru,
+            ]);
+
+            return $dikembalikan;
+        });
     }
 
     /**

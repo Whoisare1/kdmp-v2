@@ -94,6 +94,16 @@ class JurnalService
             ->orderBy('urut')
             ->get();
 
+        // Pengaman untuk database tenant lama: jika jenis_trx baru ditambahkan di config
+        // (misal RJP), otomatis seed aturan yang belum ada tanpa menimpa aturan custom.
+        if ($rules->isEmpty() && array_key_exists($kodeTransaksi, config('akuntansi.setting_jurnal_default', []))) {
+            \App\Services\TenantAkuntansiService::seedTenantSettingJurnal();
+            $rules = DB::connection('akuntansi')->table('setting_jurnal')
+                ->where('jenis_trx', $kodeTransaksi)
+                ->orderBy('urut')
+                ->get();
+        }
+
         if ($rules->isEmpty()) {
             throw new \InvalidArgumentException(
                 "Jenis transaksi [{$kodeTransaksi}] tidak ditemukan di setting_jurnal."

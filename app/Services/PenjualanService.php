@@ -267,6 +267,8 @@ class PenjualanService
                 );
             }
 
+            $sale = self::postSaleJournal($sale);
+
             return $sale->load(['pihak', 'detail.barang.satuanDasar']);
         });
     }
@@ -339,6 +341,10 @@ class PenjualanService
 
         if (! in_array($jenisPenyelesaian, ['uang', 'potong_piutang', 'ganti_barang'], true)) {
             throw new RuntimeException('Catatan penyelesaian retur tidak valid.');
+        }
+
+        if ($jenisPenyelesaian === 'potong_piutang' && $sale->metode_bayar !== 'kredit') {
+            throw new RuntimeException('Penyelesaian potong piutang hanya berlaku untuk transaksi penjualan kredit.');
         }
 
         if ($items === []) {
@@ -480,13 +486,39 @@ class PenjualanService
             }
 
             $jurnal = null;
-            if ($return->jenis_penyelesaian === 'uang') {
+            if (in_array($return->jenis_penyelesaian, ['uang', 'potong_piutang'], true)) {
+                $piutang = null;
+                if ($return->jenis_penyelesaian === 'potong_piutang') {
+                    if (! $sale->id_jurnal) {
+                        $sale = self::postSaleJournal($sale);
+                    }
+
+                    $piutang = Piutang::where('sumber_tipe', 'PENJUALAN')
+                        ->where('sumber_id', $sale->id_penjualan)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $piutang) {
+                        throw new RuntimeException('Catatan piutang untuk transaksi penjualan ini tidak ditemukan.');
+                    }
+
+                    $sisaPiutang = (float) $piutang->sisa();
+                    if ((float) $return->total_nilai > $sisaPiutang + 0.001) {
+                        throw new RuntimeException(
+                            'Nilai retur Rp ' . number_format((float) $return->total_nilai, 0, ',', '.')
+                            . ' melebihi sisa piutang Rp ' . number_format($sisaPiutang, 0, ',', '.')
+                            . '. Gunakan penyelesaian ganti uang atau ganti barang.'
+                        );
+                    }
+                }
+
+                $kodeTransaksi = $return->jenis_penyelesaian === 'potong_piutang' ? 'RJP' : 'RJU';
                 $unitUsaha = $sale->unitUsaha ?? DB::table('master_unit_usaha')->where('id_unit_usaha', $sale->id_unit_usaha)->first();
 
                 try {
                     if (class_exists(JurnalService::class)) {
                         $jurnal = app(JurnalService::class)->posting(
-                            'RJU',
+                            $kodeTransaksi,
                             [
                                 'tanggal_jurnal' => $return->tgl_retur ? Carbon::parse($return->tgl_retur)->toDateString() : now()->toDateString(),
                                 'nomor_nota' => $return->kode_retur,
@@ -504,6 +536,17 @@ class PenjualanService
                 } catch (\Throwable $e) {
                     \Illuminate\Support\Facades\Log::error("Gagal posting jurnal retur penjualan {$return->kode_retur}: " . $e->getMessage());
                     throw $e;
+                }
+
+                if ($piutang) {
+                    $nilaiAwalBaru = max(0.0, round((float) $piutang->nilai_awal - (float) $return->total_nilai, 2));
+                    $terbayar = (float) $piutang->nilai_terbayar;
+                    $piutang->update([
+                        'nilai_awal' => $nilaiAwalBaru,
+                        'status' => $terbayar >= $nilaiAwalBaru - 0.001
+                            ? 'lunas'
+                            : ($terbayar > 0 ? 'sebagian' : 'belum_lunas'),
+                    ]);
                 }
             }
 

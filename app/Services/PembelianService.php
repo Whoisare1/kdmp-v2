@@ -231,16 +231,27 @@ class PembelianService
         }
     }
 
-    /** Approve a purchase without posting its accounting journal. */
-    public static function approvePembelian(Pembelian $pembelian): Pembelian
+    /** Approve a purchase and immediately post its accounting journal (+ create Hutang if kredit). */
+    public static function approvePembelian(Pembelian $pembelian, ?int $userId = null): Pembelian
     {
-        if ($pembelian->status !== 'draft') {
-            throw new \Exception('Hanya pembelian draft yang bisa disetujui.');
-        }
+        return DB::transaction(function () use ($pembelian, $userId) {
+            $pembelian = Pembelian::query()
+                ->whereKey($pembelian->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $pembelian->update(['status' => 'disetujui']);
+            if ($pembelian->status !== 'draft') {
+                throw new \Exception('Hanya pembelian draft yang bisa disetujui.');
+            }
 
-        return $pembelian->fresh();
+            $pembelian->update([
+                'status' => 'disetujui',
+                'diajukan_jurnal_pada' => $pembelian->diajukan_jurnal_pada ?? now(),
+                'diajukan_jurnal_oleh' => $pembelian->diajukan_jurnal_oleh ?? $userId ?? auth()->id(),
+            ]);
+
+            return self::postPembelian($pembelian->fresh());
+        });
     }
 
     /** Submit and immediately post an approved purchase journal. */
@@ -454,18 +465,30 @@ class PembelianService
         DB::beginTransaction();
 
         try {
+            $hutang = null;
+            if ($pembelian->jenis_pembayaran === 'kredit') {
+                $hutang = Hutang::where('sumber_tipe', 'PEMBELIAN')
+                    ->where('sumber_id', $pembelian->id_pembelian)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($hutang && (float) $hutang->nilai_terbayar > 0.001) {
+                    throw new \Exception('Pembelian tidak dapat dibatalkan karena hutangnya sudah memiliki catatan pelunasan.');
+                }
+            }
+
             $pembelian->update(['status' => 'dibatalkan']);
 
             if ($pembelian->id_jurnal) {
-                try {
-                    app(JurnalService::class)->balik((int) $pembelian->id_jurnal, "Pembatalan pembelian {$pembelian->kode_pembelian}");
-                } catch (\Exception $ignored) {}
+                app(JurnalService::class)->balik(
+                    (int) $pembelian->id_jurnal,
+                    "Pembatalan pembelian {$pembelian->kode_pembelian}",
+                    (int) $pembelian->id_entitas,
+                );
             }
 
-            if ($pembelian->jenis_pembayaran === 'kredit') {
-                Hutang::where('sumber_tipe', 'PEMBELIAN')
-                    ->where('sumber_id', $pembelian->id_pembelian)
-                    ->delete();
+            if ($hutang) {
+                $hutang->delete();
             }
 
             DB::commit();
@@ -570,6 +593,10 @@ class PembelianService
             'ganti_barang',
         ], true)) {
             throw new \Exception('Jenis penyelesaian tidak valid.');
+        }
+
+        if ($jenisPenyelesaian === 'potong_hutang' && $pembelian->jenis_pembayaran !== 'kredit') {
+            throw new \Exception('Penyelesaian potong hutang hanya berlaku untuk transaksi pembelian kredit.');
         }
 
         DB::beginTransaction();
@@ -807,6 +834,27 @@ class PembelianService
                     );
                 }
             } elseif ($transactionCode) {
+                $hutangTerkait = null;
+                if (! $returSelesaiTanpaJurnal && $retur->jenis_penyelesaian === 'potong_hutang') {
+                    $hutangTerkait = Hutang::where('sumber_tipe', 'PEMBELIAN')
+                        ->where('sumber_id', $pembelian->id_pembelian)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $hutangTerkait) {
+                        throw new \Exception('Catatan hutang untuk transaksi pembelian ini tidak ditemukan.');
+                    }
+
+                    $sisaHutang = (float) $hutangTerkait->sisa();
+                    if ((float) $retur->total_nilai > $sisaHutang + 0.001) {
+                        throw new \Exception(
+                            'Nilai retur Rp ' . number_format((float) $retur->total_nilai, 0, ',', '.')
+                            . ' melebihi sisa hutang Rp ' . number_format($sisaHutang, 0, ',', '.')
+                            . '. Gunakan penyelesaian ganti uang atau ganti barang.'
+                        );
+                    }
+                }
+
                 $kasBankId = $idKasBank;
                 if ($retur->jenis_penyelesaian === 'uang' && !$kasBankId) {
                     $kasBankId = KasBank::where('id_entitas', $pembelian->id_entitas)
@@ -842,16 +890,16 @@ class PembelianService
             ]);
 
             if (! $returSelesaiTanpaJurnal && $retur->jenis_penyelesaian === 'potong_hutang') {
-                $hutang = Hutang::where('sumber_tipe', 'PEMBELIAN')
+                $hutang = $hutangTerkait ?? Hutang::where('sumber_tipe', 'PEMBELIAN')
                     ->where('sumber_id', $pembelian->id_pembelian)
                     ->first();
 
                 if ($hutang) {
-                    $nilaiAwal = max(0, (float) $hutang->nilai_awal - (float) $retur->total_nilai);
+                    $nilaiAwal = max(0, round((float) $hutang->nilai_awal - (float) $retur->total_nilai, 2));
                     $terbayar = (float) $hutang->nilai_terbayar;
                     $hutang->update([
                         'nilai_awal' => $nilaiAwal,
-                        'status' => $terbayar >= $nilaiAwal
+                        'status' => $terbayar >= $nilaiAwal - 0.001
                             ? 'lunas'
                             : ($terbayar > 0 ? 'sebagian' : 'belum_lunas'),
                     ]);
