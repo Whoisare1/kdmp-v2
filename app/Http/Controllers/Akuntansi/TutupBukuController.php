@@ -118,6 +118,42 @@ class TutupBukuController extends Controller
 
         $isBalance = abs((float) $totalDebetJurnal - (float) $totalKreditJurnal) < 0.01;
 
+        // 4. Rekonsiliasi Piutang Dagang (Buku Besar V2 akun 1132 = Buku Pembantu piutang 1132)
+        $saldoBbPiutang = (float) DB::connection('akuntansi')->table('buku_besar')
+            ->when($idEntitas, fn($q) => $q->where('id_entitas', $idEntitas))
+            ->where('tahun_jurnal', $tahun)
+            ->where('bulan_jurnal', 12)
+            ->where('kode_anak', '1132')
+            ->sum('saldo');
+
+        $saldoPembantuPiutang = (float) DB::table('piutang')
+            ->where('id_entitas', $idEntitas)
+            ->where('kode_akun', '1132')
+            ->whereIn('status', ['belum_lunas', 'sebagian'])
+            ->whereYear('tanggal', '<=', $tahun)
+            ->sum(DB::raw('nilai_awal - nilai_terbayar'));
+
+        $selisihPiutang = abs($saldoBbPiutang - $saldoPembantuPiutang);
+        $piutangCocok = $selisihPiutang < 1.0;
+
+        // 5. Rekonsiliasi Hutang Dagang (Buku Besar V2 akun 2111 = Buku Pembantu hutang 2111)
+        $saldoBbHutang = (float) DB::connection('akuntansi')->table('buku_besar')
+            ->when($idEntitas, fn($q) => $q->where('id_entitas', $idEntitas))
+            ->where('tahun_jurnal', $tahun)
+            ->where('bulan_jurnal', 12)
+            ->where('kode_anak', '2111')
+            ->sum('saldo');
+
+        $saldoPembantuHutang = (float) DB::table('hutang')
+            ->where('id_entitas', $idEntitas)
+            ->where('kode_akun', '2111')
+            ->whereIn('status', ['belum_lunas', 'sebagian'])
+            ->whereYear('tanggal', '<=', $tahun)
+            ->sum(DB::raw('nilai_awal - nilai_terbayar'));
+
+        $selisihHutang = abs($saldoBbHutang - $saldoPembantuHutang);
+        $hutangCocok = $selisihHutang < 1.0;
+
         $praKondisi = [
             [
                 'no'     => 1,
@@ -142,6 +178,22 @@ class TutupBukuController extends Controller
                 'detail' => $isBalance
                     ? "Total Debet (Rp " . number_format($totalDebetJurnal, 0, ',', '.') . ") seimbang dengan Total Kredit (Rp " . number_format($totalKreditJurnal, 0, ',', '.') . ")."
                     : "Selisih Debet vs Kredit sebesar Rp " . number_format(abs($totalDebetJurnal - $totalKreditJurnal), 0, ',', '.'),
+            ],
+            [
+                'no'     => 4,
+                'label'  => 'Rekonsiliasi Piutang Dagang (1132): Buku Besar = Buku Pembantu',
+                'lulus'  => $piutangCocok,
+                'detail' => $piutangCocok
+                    ? "Cocok: Buku Besar & Buku Pembantu sama-sama Rp " . number_format($saldoBbPiutang, 0, ',', '.') . "."
+                    : "Selisih Rp " . number_format($selisihPiutang, 0, ',', '.') . " (Buku Besar: Rp " . number_format($saldoBbPiutang, 0, ',', '.') . " | Buku Pembantu: Rp " . number_format($saldoPembantuPiutang, 0, ',', '.') . ").",
+            ],
+            [
+                'no'     => 5,
+                'label'  => 'Rekonsiliasi Hutang Dagang (2111): Buku Besar = Buku Pembantu',
+                'lulus'  => $hutangCocok,
+                'detail' => $hutangCocok
+                    ? "Cocok: Buku Besar & Buku Pembantu sama-sama Rp " . number_format($saldoBbHutang, 0, ',', '.') . "."
+                    : "Selisih Rp " . number_format($selisihHutang, 0, ',', '.') . " (Buku Besar: Rp " . number_format($saldoBbHutang, 0, ',', '.') . " | Buku Pembantu: Rp " . number_format($saldoPembantuHutang, 0, ',', '.') . ").",
             ],
         ];
 

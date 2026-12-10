@@ -844,16 +844,20 @@ class PembelianController extends ModuleCrudController
     }
 
     /**
-     * Approve pembelian
+     * Approve pembelian (langsung otomatis posting jurnal + buat hutang jika kredit)
      */
     public function approve(Pembelian $pembelian): RedirectResponse
     {
         try {
-            PembelianService::approvePembelian($pembelian);
+            $approved = PembelianService::approvePembelian($pembelian, auth()->id());
 
-            return redirect()->route("{$this->routeBase}.show", $pembelian)
-                ->with('success', 'Pembelian disetujui. Ajukan Jurnal untuk memposting jurnal secara otomatis.');
-        } catch (\Exception $e) {
+            $pesan = $approved->jenis_pembayaran === 'kredit'
+                ? "Pembelian {$approved->kode_pembelian} disetujui, jurnal otomatis terposting, dan hutang tercatat di buku pembantu."
+                : "Pembelian {$approved->kode_pembelian} disetujui dan jurnal otomatis terposting.";
+
+            return redirect()->route("{$this->routeBase}.show", $approved)
+                ->with('success', $pesan);
+        } catch (\Throwable $e) {
             return back()->with('error', $e->getMessage());
         }
     }

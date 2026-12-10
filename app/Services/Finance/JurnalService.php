@@ -94,6 +94,16 @@ class JurnalService
             ->orderBy('urut')
             ->get();
 
+        // Pengaman untuk database tenant lama: jika jenis_trx baru ditambahkan di config
+        // (misal RJP), otomatis seed aturan yang belum ada tanpa menimpa aturan custom.
+        if ($rules->isEmpty() && array_key_exists($kodeTransaksi, config('akuntansi.setting_jurnal_default', []))) {
+            \App\Services\TenantAkuntansiService::seedTenantSettingJurnal();
+            $rules = DB::connection('akuntansi')->table('setting_jurnal')
+                ->where('jenis_trx', $kodeTransaksi)
+                ->orderBy('urut')
+                ->get();
+        }
+
         if ($rules->isEmpty()) {
             throw new \InvalidArgumentException(
                 "Jenis transaksi [{$kodeTransaksi}] tidak ditemukan di setting_jurnal."
@@ -674,9 +684,12 @@ class JurnalService
             throw new \RuntimeException('Entitas aktif belum dipilih. Pilih entitas sebelum memposting jurnal.');
         }
 
+        $notaTarget = ! empty($header['nomor_nota']) ? (string) $header['nomor_nota'] : null;
+
         try {
-            return DB::transaction(function () use ($tahun, $bulan, $header, $baris, $entitasId) {
+            return DB::transaction(function () use ($tahun, $bulan, $header, $baris, $entitasId, &$notaTarget) {
                 $noJurnal    = $this->generateNomorJurnal($tahun, $bulan, $entitasId);
+                $notaTarget  = $header['nomor_nota'] ?: $noJurnal;
                 $jsonPayload = $this->susunJsonPayload([
                     'no_jurnal' => $noJurnal,
                     'id_entitas' => $entitasId,
@@ -691,7 +704,7 @@ class JurnalService
                 \App\Services\TenantAkuntansiService::switchToTenant($entitasId);
                 $connAcc = DB::connection('akuntansi');
 
-                $nota = $header['nomor_nota'] ?: $noJurnal;
+                $nota = $notaTarget;
                 $tgl = $header['tanggal_jurnal'] ?? now()->toDateString();
                 $tglFull = (strlen($tgl) <= 10) ? $tgl . ' ' . date('H:i:s') : $tgl;
 
@@ -754,7 +767,26 @@ class JurnalService
         } catch (UniqueConstraintViolationException $e) {
             // Idempotency guard: jurnal untuk source ini sudah ada.
             // Kembalikan yang sudah ada tanpa error Ã¢â‚¬â€ aman untuk retry.
-            if ($sourceType && $sourceId) {
+            // Idempotency guard (V2): bila terjadi race-condition unique constraint,
+            // cek ulang apakah nota sudah tercatat pada tabel `jurnal` di database tenant.
+            if (DB::getDriverName() !== 'sqlite' && $notaTarget) {
+                \App\Services\TenantAkuntansiService::switchToTenant($entitasId);
+                $existingId = DB::connection('akuntansi')
+                    ->table('jurnal')
+                    ->where('id_entitas', $entitasId)
+                    ->where('nota', $notaTarget)
+                    ->value('id_jurnal');
+
+                if ($existingId) {
+                    $existing = new JurnalHeader();
+                    $existing->id_jurnal = (int) $existingId;
+                    $existing->id_entitas = $entitasId;
+                    $existing->no_jurnal = $notaTarget;
+                    $existing->status = 'POSTED';
+
+                    return $existing;
+                }
+            } elseif (DB::getDriverName() === 'sqlite' && $sourceType && $sourceId) {
                 $existing = JurnalHeader::where('source_type', $sourceType)
                     ->where('source_id', $sourceId)
                     ->where('jenis_jurnal', $jenisJurnal)

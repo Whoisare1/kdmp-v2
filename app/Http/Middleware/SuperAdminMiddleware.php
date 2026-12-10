@@ -17,7 +17,7 @@ class SuperAdminMiddleware
     {
         // Pastikan user login dan tidak terikat entitas (id_entitas null), 
         // atau cek role super_admin secara spesifik
-        if (!auth()->check() || auth()->user()->id_entitas !== null) {
+        if (! auth()->check() || ! auth()->user()->isSuperAdmin()) {
             abort(403, 'Akses ditolak. Halaman ini hanya untuk Super Administrator.');
         }
 

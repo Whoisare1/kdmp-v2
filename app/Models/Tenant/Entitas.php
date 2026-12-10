@@ -10,17 +10,35 @@ class Entitas extends Model
     protected $primaryKey = 'id_entitas';
 
     protected $fillable = [
-        'kode_entitas', 'api_key', 'database_akuntansi', 'nama_entitas', 'jenis_entitas', 'id_wilayah', 'badan_hukum_no',
+        'kode_entitas', 'nama_entitas', 'jenis_entitas', 'id_wilayah', 'badan_hukum_no',
         'tgl_berdiri', 'tahun_buku_awal', 'is_active', 'status'
     ];
+
+    /**
+     * Sembunyikan kredensial API & nama database internal saat model diserialisasi ke JSON/array
+     * agar tidak pernah bocor ke sisi browser.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'api_key',
+        'database_akuntansi',
+    ];
+
+    /**
+     * Hasilkan API key acak secara kriptografis (61 karakter, 224-bit entropi).
+     */
+    public static function generateSecureApiKey(): string
+    {
+        return 'kdmp_' . bin2hex(random_bytes(28));
+    }
 
     protected static function booted(): void
     {
         static::created(function (self $entitas) {
             $dirty = false;
             if (!$entitas->api_key) {
-                $slug = \Illuminate\Support\Str::slug($entitas->nama_entitas, '_');
-                $entitas->api_key = 'kdmp_key_' . $slug . '_' . substr(md5($entitas->id_entitas . 'salt_kdmp'), 0, 8);
+                $entitas->api_key = static::generateSecureApiKey();
                 $dirty = true;
             }
             if (!$entitas->database_akuntansi) {
@@ -29,6 +47,13 @@ class Entitas extends Model
             }
             if ($dirty) {
                 $entitas->saveQuietly();
+            }
+
+            // Jangan buat database fisik MySQL / cPanel untuk pendaftaran publik berstatus PENDING/REJECTED.
+            // Database fisik akan dibuat otomatis saat Super Admin menyetujui entitas (APPROVED).
+            $status = strtoupper((string) ($entitas->status ?? ''));
+            if ($status === 'PENDING' || $status === 'REJECTED') {
+                return;
             }
 
             try {

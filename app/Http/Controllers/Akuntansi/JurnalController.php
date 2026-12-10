@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Akuntansi;
 use App\Http\Controllers\Controller;
 use App\Models\Akuntansi\Coa;
 use App\Models\Akuntansi\Jurnal;
+use App\Models\Keuangan\Hutang;
 use App\Models\Keuangan\KasTransaksi;
+use App\Models\Keuangan\Pelunasan;
+use App\Models\Keuangan\Piutang;
 use App\Models\Master\KasBank;
 use App\Services\Finance\GudangJurnalService;
 use App\Services\Finance\JurnalService;
@@ -194,6 +197,13 @@ class JurnalController extends Controller
                 ? " {$asetDilepas} aset tetap terkait otomatis ditandai dilepas."
                 : '';
 
+            // Jika nota asli berasal dari Pelunasan Piutang/Hutang (TPI-/BHU-),
+            // kembalikan nilai_terbayar & status pada buku pembantu agar tetap sinkron dengan Buku Besar.
+            $pembantuDikembalikan = $this->kembalikanPelunasanDariNotaBalik($idEntitas, $notaAsli, $notaPembalik, $alasan);
+            $infoPelunasanBalik = $pembantuDikembalikan > 0
+                ? " {$pembantuDikembalikan} catatan piutang/hutang terkait otomatis dikembalikan statusnya."
+                : '';
+
             $barisBaru = Jurnal::where('id_entitas', $idEntitas)
                 ->where('nota', $notaPembalik)
                 ->orderBy('id_jurnal')
@@ -201,11 +211,11 @@ class JurnalController extends Controller
 
             if ($barisBaru) {
                 return redirect()->route('akuntansi.jurnal.show', $barisBaru->id_jurnal)
-                    ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting! Pengaruh nota {$notaAsli} kini sudah dinetralkan.{$infoAsetBalik}");
+                    ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting! Pengaruh nota {$notaAsli} kini sudah dinetralkan.{$infoAsetBalik}{$infoPelunasanBalik}");
             }
 
             return redirect()->route('akuntansi.jurnal.index')
-                ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting!{$infoAsetBalik}");
+                ->with('success', "Jurnal Pembalik ({$notaPembalik}) berhasil dibuat & diposting!{$infoAsetBalik}{$infoPelunasanBalik}");
         } catch (\Throwable $e) {
             return redirect()->back()->with('error', 'Gagal membuat jurnal pembalik: ' . $e->getMessage());
         }
@@ -214,6 +224,80 @@ class JurnalController extends Controller
     private function formatNotaPembalik(string $notaAsli): string
     {
         return substr('REV-' . $notaAsli, 0, 50);
+    }
+
+    /**
+     * Kembalikan nilai_terbayar & status buku pembantu piutang/hutang jika nota pelunasan dibalik.
+     */
+    private function kembalikanPelunasanDariNotaBalik(int $idEntitas, string $notaAsli, string $notaPembalik, string $alasan): int
+    {
+        return DB::transaction(function () use ($idEntitas, $notaAsli, $notaPembalik, $alasan): int {
+            $pelunasan = Pelunasan::withoutGlobalScopes()
+                ->with('detail')
+                ->where('id_entitas', $idEntitas)
+                ->where('kode_pelunasan', $notaAsli)
+                ->where('status_posting', 'T')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $pelunasan) {
+                return 0;
+            }
+
+            $dikembalikan = 0;
+
+            foreach ($pelunasan->detail as $detail) {
+                $nilaiBayar = (float) $detail->nilai_bayar;
+
+                if ($detail->id_piutang) {
+                    $piutang = Piutang::withoutGlobalScopes()
+                        ->where('id_entitas', $idEntitas)
+                        ->where('id_piutang', $detail->id_piutang)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($piutang) {
+                        $terbayarBaru = max(0.0, round((float) $piutang->nilai_terbayar - $nilaiBayar, 2));
+                        $nilaiAwal = (float) $piutang->nilai_awal;
+                        $piutang->update([
+                            'nilai_terbayar' => $terbayarBaru,
+                            'status' => $terbayarBaru >= $nilaiAwal - 0.001
+                                ? 'lunas'
+                                : ($terbayarBaru > 0.001 ? 'sebagian' : 'belum_lunas'),
+                        ]);
+                        $dikembalikan++;
+                    }
+                }
+
+                if ($detail->id_hutang) {
+                    $hutang = Hutang::withoutGlobalScopes()
+                        ->where('id_entitas', $idEntitas)
+                        ->where('id_hutang', $detail->id_hutang)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($hutang) {
+                        $terbayarBaru = max(0.0, round((float) $hutang->nilai_terbayar - $nilaiBayar, 2));
+                        $nilaiAwal = (float) $hutang->nilai_awal;
+                        $hutang->update([
+                            'nilai_terbayar' => $terbayarBaru,
+                            'status' => $terbayarBaru >= $nilaiAwal - 0.001
+                                ? 'lunas'
+                                : ($terbayarBaru > 0.001 ? 'sebagian' : 'belum_lunas'),
+                        ]);
+                        $dikembalikan++;
+                    }
+                }
+            }
+
+            $catatanBaru = trim(($pelunasan->catatan ? $pelunasan->catatan . ' | ' : '') . "Dibalik via {$notaPembalik}: {$alasan}");
+            $pelunasan->update([
+                'status_posting' => 'F',
+                'catatan' => $catatanBaru,
+            ]);
+
+            return $dikembalikan;
+        });
     }
 
     /**
@@ -342,18 +426,9 @@ class JurnalController extends Controller
                     $nomorNota = sprintf('%s-%s-%04d', $kodeTransaksi, date('Ym', strtotime($validated['tanggal_jurnal'])), $countTrx + 1);
                 }
 
-                $header = [
-                    'tanggal_jurnal' => $validated['tanggal_jurnal'],
-                    'nomor_nota'     => $nomorNota,
-                    'kode_transaksi' => $kodeTransaksi,
-                    'jenis_jurnal'   => $isPenyesuaian ? 'PENYESUAIAN' : 'MANUAL',
-                    'keterangan'     => $validated['keterangan'],
-                ];
-
-                $hasilJurnal = $jurnalService->postingManual($header, $barisManual);
-                $noJurnalFinal = $hasilJurnal->no_jurnal ?? ($nomorNota ?? 'Jurnal');
-
-                // Sinkronkan ke tabel kas_transaksi jika jenisnya masuk/keluar/mutasi_antar_kas
+                // Siapkan & simpan record kas_transaksi di DB utama SEBELUM posting ke DB akuntansi
+                // agar bila insert kas_transaksi gagal tidak meninggalkan jurnal yatim.
+                $kasTrx = null;
                 if (in_array($jenisTransaksi, ['masuk', 'keluar', 'mutasi_antar_kas'], true)) {
                     $kasBanksByKode = KasBank::where('id_entitas', $idEntitas)
                         ->where('is_active', 1)
@@ -406,7 +481,7 @@ class JurnalController extends Controller
                     if ($kasUtama) {
                         $kasTrx = new KasTransaksi();
                         $kasTrx->id_entitas = $idEntitas;
-                        $kasTrx->kode_trx = $noJurnalFinal;
+                        $kasTrx->kode_trx = $nomorNota;
                         $kasTrx->tanggal = $validated['tanggal_jurnal'];
                         $kasTrx->jenis = $jenisTransaksi;
                         $kasTrx->id_kas_bank = $kasUtama->id_kas_bank;
@@ -415,20 +490,50 @@ class JurnalController extends Controller
                         $kasTrx->nilai = $totalDebet;
                         $kasTrx->keterangan = $validated['keterangan'];
                         $kasTrx->created_by = auth()->id();
-                        $kasTrx->id_jurnal = $hasilJurnal->id_jurnal;
-                        $kasTrx->status_posting = 'T';
+                        $kasTrx->status_posting = 'F';
                         $kasTrx->save();
                     }
                 }
 
-                // Jika ada baris Debet akun Aset Tetap (1211/1213/1214/1216), daftarkan otomatis ke Kartu Aset Tetap
-                $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
-                    (int) $idEntitas,
-                    (string) $noJurnalFinal,
-                    (string) $validated['tanggal_jurnal'],
-                    (string) $validated['keterangan'],
-                    $barisManual
-                );
+                // Jika nomor nota sudah pasti, daftarkan aset tetap sebelum posting jurnal
+                $jumlahAsetTerdaftar = 0;
+                if ($nomorNota) {
+                    $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
+                        (int) $idEntitas,
+                        (string) $nomorNota,
+                        (string) $validated['tanggal_jurnal'],
+                        (string) $validated['keterangan'],
+                        $barisManual
+                    );
+                }
+
+                $header = [
+                    'tanggal_jurnal' => $validated['tanggal_jurnal'],
+                    'nomor_nota'     => $nomorNota,
+                    'kode_transaksi' => $kodeTransaksi,
+                    'jenis_jurnal'   => $isPenyesuaian ? 'PENYESUAIAN' : 'MANUAL',
+                    'keterangan'     => $validated['keterangan'],
+                ];
+
+                $hasilJurnal = $jurnalService->postingManual($header, $barisManual);
+                $noJurnalFinal = $hasilJurnal->no_jurnal ?? ($nomorNota ?? 'Jurnal');
+
+                if ($kasTrx) {
+                    $kasTrx->kode_trx = $noJurnalFinal;
+                    $kasTrx->id_jurnal = $hasilJurnal->id_jurnal;
+                    $kasTrx->status_posting = 'T';
+                    $kasTrx->save();
+                }
+
+                if (! $nomorNota) {
+                    $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
+                        (int) $idEntitas,
+                        (string) $noJurnalFinal,
+                        (string) $validated['tanggal_jurnal'],
+                        (string) $validated['keterangan'],
+                        $barisManual
+                    );
+                }
 
                 return [
                     'no_nota'        => $noJurnalFinal,
