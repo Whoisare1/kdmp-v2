@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 | Seluruh endpoint akuntansi terisolasi per entitas melalui header X-API-KEY.
 */
 
-Route::prefix('v1/akuntansi')->group(function () {
+Route::prefix('v1/akuntansi')->middleware('throttle:60,1')->group(function () {
     // 1. Ingestion data transaksi dari Kasir (POS) dan Gudang
     Route::post('/transaksi', [AkuntansiV2Controller::class, 'catatTransaksi']);
 

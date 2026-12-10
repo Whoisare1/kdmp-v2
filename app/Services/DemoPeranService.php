@@ -11,6 +11,15 @@ use Illuminate\Support\Facades\Hash;
 class DemoPeranService
 {
     /**
+     * Tentukan apakah pintasan mode demo peran (login cepat tanpa password) diizinkan aktif.
+     * Di lingkungan produksi otomatis mati kecuali secara sadar diaktifkan lewat APP_DEMO_MODE=true.
+     */
+    public static function isDemoModeEnabled(): bool
+    {
+        return (bool) config('app.demo_mode', false);
+    }
+
+    /**
      * Definisi 7 peran utama berdasarkan urutan alur bisnis skripsi (Hulu ke Hilir).
      */
     public static function katalogPeran(): array

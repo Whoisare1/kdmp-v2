@@ -328,6 +328,24 @@ class PembelianService
                 throw new \RuntimeException('Layanan jurnal tidak tersedia untuk mem-posting pembelian.');
             }
 
+            // Simpan/perbarui buku pembantu hutang di DB utama SEBELUM posting ke DB akuntansi tenant
+            // agar jika penulisan hutang gagal tidak meninggalkan jurnal yatim.
+            if ($pembelian->jenis_pembayaran === 'kredit') {
+                Hutang::updateOrCreate(
+                    ['sumber_tipe' => 'PEMBELIAN', 'sumber_id' => $pembelian->id_pembelian],
+                    [
+                        'id_entitas' => $pembelian->id_entitas,
+                        'id_pihak' => $pembelian->id_pihak,
+                        'kode_akun' => $isConsignmentIntake ? '2112' : '2111',
+                        'tanggal' => $pembelian->tanggal_transaksi,
+                        'tgl_jatuh_tempo' => $pembelian->tgl_jatuh_tempo,
+                        'nilai_awal' => $pembelian->total_pembelian,
+                        'nilai_terbayar' => 0,
+                        'status' => 'belum_lunas',
+                    ],
+                );
+            }
+
             $jurnal = app(JurnalService::class)->posting(
                 $transactionCode,
                 [
@@ -353,22 +371,6 @@ class PembelianService
                 'id_jurnal' => $jurnal->id_jurnal,
                 'id_kas_bank' => $isConsignmentIntake ? null : $idKasBank,
             ]);
-
-            if ($pembelian->jenis_pembayaran === 'kredit') {
-                Hutang::updateOrCreate(
-                    ['sumber_tipe' => 'PEMBELIAN', 'sumber_id' => $pembelian->id_pembelian],
-                    [
-                        'id_entitas' => $pembelian->id_entitas,
-                        'id_pihak' => $pembelian->id_pihak,
-                        'kode_akun' => $isConsignmentIntake ? '2112' : '2111',
-                        'tanggal' => $pembelian->tanggal_transaksi,
-                        'tgl_jatuh_tempo' => $pembelian->tgl_jatuh_tempo,
-                        'nilai_awal' => $pembelian->total_pembelian,
-                        'nilai_terbayar' => 0,
-                        'status' => 'belum_lunas',
-                    ],
-                );
-            }
 
             return $pembelian->fresh();
         });
@@ -862,6 +864,25 @@ class PembelianService
                         ->value('id_kas_bank');
                 }
 
+                // Kurangi saldo hutang di DB utama SEBELUM posting ke DB akuntansi tenant
+                // agar jika gagal tidak meninggalkan jurnal yatim (jika jurnal gagal, DB utama ikut rollback).
+                if (! $returSelesaiTanpaJurnal && $retur->jenis_penyelesaian === 'potong_hutang') {
+                    $hutang = $hutangTerkait ?? Hutang::where('sumber_tipe', 'PEMBELIAN')
+                        ->where('sumber_id', $pembelian->id_pembelian)
+                        ->first();
+
+                    if ($hutang) {
+                        $nilaiAwal = max(0, round((float) $hutang->nilai_awal - (float) $retur->total_nilai, 2));
+                        $terbayar = (float) $hutang->nilai_terbayar;
+                        $hutang->update([
+                            'nilai_awal' => $nilaiAwal,
+                            'status' => $terbayar >= $nilaiAwal - 0.001
+                                ? 'lunas'
+                                : ($terbayar > 0 ? 'sebagian' : 'belum_lunas'),
+                        ]);
+                    }
+                }
+
                 if ($kasBankId || $retur->jenis_penyelesaian === 'potong_hutang') {
                     $payload = [
                         'tanggal_jurnal' => $retur->tgl_retur,
@@ -888,23 +909,6 @@ class PembelianService
                 'status_posting' => $jurnal ? 'T' : 'F',
                 'id_jurnal' => $jurnal?->id_jurnal,
             ]);
-
-            if (! $returSelesaiTanpaJurnal && $retur->jenis_penyelesaian === 'potong_hutang') {
-                $hutang = $hutangTerkait ?? Hutang::where('sumber_tipe', 'PEMBELIAN')
-                    ->where('sumber_id', $pembelian->id_pembelian)
-                    ->first();
-
-                if ($hutang) {
-                    $nilaiAwal = max(0, round((float) $hutang->nilai_awal - (float) $retur->total_nilai, 2));
-                    $terbayar = (float) $hutang->nilai_terbayar;
-                    $hutang->update([
-                        'nilai_awal' => $nilaiAwal,
-                        'status' => $terbayar >= $nilaiAwal - 0.001
-                            ? 'lunas'
-                            : ($terbayar > 0 ? 'sebagian' : 'belum_lunas'),
-                    ]);
-                }
-            }
 
             DB::commit();
 

@@ -131,11 +131,23 @@ class TenantAkuntansiService
     }
 
     /**
+     * Validasi ketat nama database fisik (mencegah SQL injection / karakter ilegal di DDL & cPanel UAPI).
+     */
+    protected static function assertValidDatabaseName(string $dbName): string
+    {
+        if (! preg_match('/^[a-zA-Z0-9_]{1,64}$/', $dbName)) {
+            throw new \InvalidArgumentException("Nama database akuntansi tidak valid: {$dbName}");
+        }
+
+        return $dbName;
+    }
+
+    /**
      * Buat dan inisialisasi database fisik akuntansi baru untuk entitas tertentu.
      */
     public static function provisionTenantDatabase(Entitas $entitas): string
     {
-        $dbName = self::resolveDatabaseName($entitas);
+        $dbName = self::assertValidDatabaseName(self::resolveDatabaseName($entitas));
 
         // 1. Buat database fisik di MySQL:
         //    - Jika cPanel UAPI dikonfigurasi (Rumahweb/shared hosting), buat DB + assign ALL PRIVILEGES otomatis via API cPanel.

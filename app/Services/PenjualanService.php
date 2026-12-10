@@ -516,6 +516,19 @@ class PenjualanService
                 $kodeTransaksi = $return->jenis_penyelesaian === 'potong_piutang' ? 'RJP' : 'RJU';
                 $unitUsaha = $sale->unitUsaha ?? DB::table('master_unit_usaha')->where('id_unit_usaha', $sale->id_unit_usaha)->first();
 
+                // Perbarui saldo piutang di DB utama SEBELUM posting ke DB akuntansi tenant
+                // agar bila update piutang gagal tidak meninggalkan jurnal yatim.
+                if ($piutang) {
+                    $nilaiAwalBaru = max(0.0, round((float) $piutang->nilai_awal - (float) $return->total_nilai, 2));
+                    $terbayar = (float) $piutang->nilai_terbayar;
+                    $piutang->update([
+                        'nilai_awal' => $nilaiAwalBaru,
+                        'status' => $terbayar >= $nilaiAwalBaru - 0.001
+                            ? 'lunas'
+                            : ($terbayar > 0 ? 'sebagian' : 'belum_lunas'),
+                    ]);
+                }
+
                 try {
                     if (class_exists(JurnalService::class)) {
                         $jurnal = app(JurnalService::class)->posting(
@@ -537,17 +550,6 @@ class PenjualanService
                 } catch (\Throwable $e) {
                     \Illuminate\Support\Facades\Log::error("Gagal posting jurnal retur penjualan {$return->kode_retur}: " . $e->getMessage());
                     throw $e;
-                }
-
-                if ($piutang) {
-                    $nilaiAwalBaru = max(0.0, round((float) $piutang->nilai_awal - (float) $return->total_nilai, 2));
-                    $terbayar = (float) $piutang->nilai_terbayar;
-                    $piutang->update([
-                        'nilai_awal' => $nilaiAwalBaru,
-                        'status' => $terbayar >= $nilaiAwalBaru - 0.001
-                            ? 'lunas'
-                            : ($terbayar > 0 ? 'sebagian' : 'belum_lunas'),
-                    ]);
                 }
             }
 

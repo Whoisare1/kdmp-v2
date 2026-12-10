@@ -62,7 +62,7 @@ class CpanelDatabaseService
     }
 
     /**
-     * Bangun base URL cPanel UAPI, misalnya: https://ngobar.kreasipati.com:2083
+     * Bangun base URL cPanel UAPI, misalnya: https://domainanda.com:2083
      */
     public static function baseUrl(): string
     {

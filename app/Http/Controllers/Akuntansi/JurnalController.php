@@ -426,18 +426,9 @@ class JurnalController extends Controller
                     $nomorNota = sprintf('%s-%s-%04d', $kodeTransaksi, date('Ym', strtotime($validated['tanggal_jurnal'])), $countTrx + 1);
                 }
 
-                $header = [
-                    'tanggal_jurnal' => $validated['tanggal_jurnal'],
-                    'nomor_nota'     => $nomorNota,
-                    'kode_transaksi' => $kodeTransaksi,
-                    'jenis_jurnal'   => $isPenyesuaian ? 'PENYESUAIAN' : 'MANUAL',
-                    'keterangan'     => $validated['keterangan'],
-                ];
-
-                $hasilJurnal = $jurnalService->postingManual($header, $barisManual);
-                $noJurnalFinal = $hasilJurnal->no_jurnal ?? ($nomorNota ?? 'Jurnal');
-
-                // Sinkronkan ke tabel kas_transaksi jika jenisnya masuk/keluar/mutasi_antar_kas
+                // Siapkan & simpan record kas_transaksi di DB utama SEBELUM posting ke DB akuntansi
+                // agar bila insert kas_transaksi gagal tidak meninggalkan jurnal yatim.
+                $kasTrx = null;
                 if (in_array($jenisTransaksi, ['masuk', 'keluar', 'mutasi_antar_kas'], true)) {
                     $kasBanksByKode = KasBank::where('id_entitas', $idEntitas)
                         ->where('is_active', 1)
@@ -490,7 +481,7 @@ class JurnalController extends Controller
                     if ($kasUtama) {
                         $kasTrx = new KasTransaksi();
                         $kasTrx->id_entitas = $idEntitas;
-                        $kasTrx->kode_trx = $noJurnalFinal;
+                        $kasTrx->kode_trx = $nomorNota;
                         $kasTrx->tanggal = $validated['tanggal_jurnal'];
                         $kasTrx->jenis = $jenisTransaksi;
                         $kasTrx->id_kas_bank = $kasUtama->id_kas_bank;
@@ -499,20 +490,50 @@ class JurnalController extends Controller
                         $kasTrx->nilai = $totalDebet;
                         $kasTrx->keterangan = $validated['keterangan'];
                         $kasTrx->created_by = auth()->id();
-                        $kasTrx->id_jurnal = $hasilJurnal->id_jurnal;
-                        $kasTrx->status_posting = 'T';
+                        $kasTrx->status_posting = 'F';
                         $kasTrx->save();
                     }
                 }
 
-                // Jika ada baris Debet akun Aset Tetap (1211/1213/1214/1216), daftarkan otomatis ke Kartu Aset Tetap
-                $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
-                    (int) $idEntitas,
-                    (string) $noJurnalFinal,
-                    (string) $validated['tanggal_jurnal'],
-                    (string) $validated['keterangan'],
-                    $barisManual
-                );
+                // Jika nomor nota sudah pasti, daftarkan aset tetap sebelum posting jurnal
+                $jumlahAsetTerdaftar = 0;
+                if ($nomorNota) {
+                    $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
+                        (int) $idEntitas,
+                        (string) $nomorNota,
+                        (string) $validated['tanggal_jurnal'],
+                        (string) $validated['keterangan'],
+                        $barisManual
+                    );
+                }
+
+                $header = [
+                    'tanggal_jurnal' => $validated['tanggal_jurnal'],
+                    'nomor_nota'     => $nomorNota,
+                    'kode_transaksi' => $kodeTransaksi,
+                    'jenis_jurnal'   => $isPenyesuaian ? 'PENYESUAIAN' : 'MANUAL',
+                    'keterangan'     => $validated['keterangan'],
+                ];
+
+                $hasilJurnal = $jurnalService->postingManual($header, $barisManual);
+                $noJurnalFinal = $hasilJurnal->no_jurnal ?? ($nomorNota ?? 'Jurnal');
+
+                if ($kasTrx) {
+                    $kasTrx->kode_trx = $noJurnalFinal;
+                    $kasTrx->id_jurnal = $hasilJurnal->id_jurnal;
+                    $kasTrx->status_posting = 'T';
+                    $kasTrx->save();
+                }
+
+                if (! $nomorNota) {
+                    $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
+                        (int) $idEntitas,
+                        (string) $noJurnalFinal,
+                        (string) $validated['tanggal_jurnal'],
+                        (string) $validated['keterangan'],
+                        $barisManual
+                    );
+                }
 
                 return [
                     'no_nota'        => $noJurnalFinal,
