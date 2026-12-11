@@ -12,6 +12,7 @@ class DatabaseSeeder extends Seeder
             PeranSeeder::class,
             DataAwalSeeder::class,
             M2PerencanaanSeeder::class,
+            PerencanaanDummyDataSeeder::class,
             KonsinyasiDemoSeeder::class,
         ]);
         // Provisioning database akuntansi terpisah (6 tabel dosen + COA + setting_jurnal) per entitas
