@@ -50,6 +50,8 @@ class PencocokanSurplusDefisitController extends Controller
             ->latest('id_permintaan')
             ->get();
 
+        $jumlahMenungguRespons += $permintaanPengadaan->where('status', 'diajukan')->count();
+
         $stokPermintaan = [];
         foreach ($permintaanPengadaan as $pr) {
             foreach ($pr->detail as $detail) {

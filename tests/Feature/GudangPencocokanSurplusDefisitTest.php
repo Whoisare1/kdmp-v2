@@ -272,9 +272,11 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $this->actingAs($this->penggunaDefisit)
             ->get(route('gudang.pencocokan-surplus-defisit.index'))
             ->assertOk()
-            ->assertSee('Permintaan Pengadaan dari Perencanaan')
+            ->assertSee('Permintaan Masuk')
+            ->assertSee('Permintaan pengadaan')
             ->assertSee($pr->kode_permintaan)
-            ->assertSee('Setujui untuk Pembelian');
+            ->assertSee('Setujui')
+            ->assertDontSee('Permintaan Pengadaan dari Perencanaan');
         Notification::assertSentTo($this->penggunaDefisit, AppNotification::class, function (AppNotification $notification): bool {
             $data = $notification->toDatabase($this->penggunaDefisit);
 
