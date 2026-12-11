@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Gudang;
 use App\Http\Controllers\Concerns\ResolvesWilayahAktif;
 use App\Http\Controllers\Controller;
 use App\Models\Gudang\PermintaanAntarEntitas;
+use App\Models\Perencanaan\PermintaanPengadaan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -42,10 +43,35 @@ class PencocokanSurplusDefisitController extends Controller
             ->whereNull('tgl_persetujuan_penerima')
             ->count();
 
+        $permintaanPengadaan = PermintaanPengadaan::query()
+            ->with(['detail.barang.satuanDasar', 'gudang'])
+            ->where('id_entitas', $entitasId)
+            ->whereIn('status', ['diajukan', 'disetujui', 'ditolak', 'jadi_pembelian'])
+            ->latest('id_permintaan')
+            ->get();
+
+        $stokPermintaan = [];
+        foreach ($permintaanPengadaan as $pr) {
+            foreach ($pr->detail as $detail) {
+                $stok = DB::table('stok')
+                    ->where('id_gudang', $pr->id_gudang)
+                    ->where('id_barang', $detail->id_barang)
+                    ->first(['qty_on_hand', 'qty_reserved']);
+                $qtyOnHand = (float) ($stok->qty_on_hand ?? 0);
+                $qtyReserved = (float) ($stok->qty_reserved ?? 0);
+                $stokPermintaan[$detail->id_detail] = [
+                    'qty_on_hand' => $qtyOnHand,
+                    'qty_tersedia' => max(0, $qtyOnHand - $qtyReserved),
+                ];
+            }
+        }
+
         return view('gudang.pencocokan-surplus-defisit', [
             'permintaanMasuk' => $permintaanMasuk,
             'permintaanKeluar' => $permintaanKeluar,
             'jumlahMenungguRespons' => $jumlahMenungguRespons,
+            'permintaanPengadaan' => $permintaanPengadaan,
+            'stokPermintaan' => $stokPermintaan,
             'entitasId' => $entitasId,
         ]);
     }

@@ -73,14 +73,8 @@
 
         <a href="{{ route('gudang.pencocokan-surplus-defisit.index') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-sawah-400 hover:bg-sawah-50">
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan</p>
-            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Pencocokan Surplus-Defisit</h3>
-            <p class="mt-2 text-sm text-ink-700">Cocokkan kebutuhan antar desa berdasarkan kalkulasi surplus dan defisit.</p>
-        </a>
-
-        <a href="{{ route('gudang.permintaan-pengadaan.index') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-sawah-400 hover:bg-sawah-50">
-            <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Tinjauan Perencanaan</p>
-            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Permintaan Pengadaan</h3>
-            <p class="mt-2 text-sm text-ink-700">Periksa stok dan tinjau PR yang diajukan oleh Perencanaan.</p>
+            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Pencocokan Surplus-Defisit &amp; Permintaan Pengadaan</h3>
+            <p class="mt-2 text-sm text-ink-700">Cocokkan surplus-defisit antar desa dan tinjau permintaan dari Perencanaan.</p>
         </a>
     </div>
 </x-layouts.app>
