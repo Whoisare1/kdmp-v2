@@ -1,11 +1,11 @@
-<x-layouts.app title="Permintaan Antar-Desa" eyebrow="Manajemen Gudang">
+<x-layouts.app title="Permintaan Pengadaan" eyebrow="Manajemen Gudang">
     <div class="space-y-6">
         <div>
-            <p class="text-sm font-medium text-padi-700">Persetujuan dan tindak lanjut</p>
-            <h1 class="mt-1 text-2xl font-semibold text-ink-900">Permintaan Antar-Desa</h1>
+            <p class="text-sm font-medium text-padi-700">Surplus-defisit dan kebutuhan pengadaan</p>
+            <h1 class="mt-1 text-2xl font-semibold text-ink-900">Permintaan Pengadaan</h1>
             <p class="mt-2 max-w-3xl text-sm text-ink-600">
-                Pengiriman mencatat persetujuan pengaju. Hanya entitas penerima yang dapat menyetujui atau menolak.
-                Setelah disetujui, rekomendasi dapat dilempar ke daftar Penjualan atau Pembelian; stok fisik belum berubah.
+                Tinjau permintaan pengadaan yang dikirim Perencanaan dan cocokkan kebutuhan antarentitas.
+                Persetujuan hanya meneruskan PR ke antrean Pembelian dan tidak mengubah stok.
             </p>
         </div>
 
@@ -14,17 +14,22 @@
                 <span>{{ session('success') }}</span>
             </div>
         @endif
+        @if (session('status'))
+            <div class="rounded-sm border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                {{ session('status') }}
+            </div>
+        @endif
         @if ($errors->any())
             <div class="rounded-sm border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 {{ $errors->first() }}
             </div>
         @endif
 
-        <section class="rounded-sm border border-paper-300 bg-white p-4 shadow-xs">
+        <section id="permintaan-pengadaan" class="scroll-mt-6 rounded-sm border border-paper-300 bg-white p-4 shadow-xs">
             <div class="flex items-center justify-between border-b border-paper-200 pb-3">
                 <div>
                     <h2 class="font-semibold text-ink-900">Permintaan Masuk</h2>
-                    <p class="mt-0.5 text-xs text-ink-500">Tawaran atau permintaan dari desa mitra yang perlu ditinjau Gudang.</p>
+                    <p class="mt-0.5 text-xs text-ink-500">Permintaan Perencanaan dan tawaran desa mitra yang perlu ditinjau Gudang.</p>
                 </div>
                 @if ($jumlahMenungguRespons > 0)
                     <span class="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">
@@ -33,8 +38,8 @@
                 @endif
             </div>
 
-            @if ($permintaanMasuk->isEmpty())
-                <p class="py-6 text-center text-sm text-ink-500">Belum ada permintaan masuk dari desa mitra.</p>
+            @if ($permintaanMasuk->isEmpty() && $permintaanPengadaan->isEmpty())
+                <p class="py-6 text-center text-sm text-ink-500">Belum ada permintaan masuk untuk ditinjau.</p>
             @else
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full min-w-[48rem] text-left text-sm">
@@ -123,6 +128,50 @@
                                             <span class="text-xs text-amber-700">Menunggu keputusan dari entitas penerima.</span>
                                         @elseif ($masuk->status === 'disetujui')
                                             <span class="text-xs text-amber-700">Permintaan lama perlu diajukan ulang oleh pengirim.</span>
+                                        @else
+                                            <span class="text-xs text-ink-400">—</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                            @foreach ($permintaanPengadaan as $pr)
+                                <tr>
+                                    <td class="px-3 py-2.5 text-xs text-ink-600">{{ $pr->tgl_pengajuan?->format('d/m/Y') ?? '—' }}</td>
+                                    <td class="px-3 py-2.5 font-medium text-ink-900">Perencanaan · {{ $pr->kode_permintaan }}</td>
+                                    <td class="px-3 py-2.5">
+                                        <span class="inline-flex rounded-sm bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Permintaan pengadaan</span>
+                                    </td>
+                                    <td class="px-3 py-2.5 font-semibold text-ink-900">
+                                        @foreach ($pr->detail as $detail)
+                                            <span class="block">
+                                                {{ $detail->barang?->nama_barang ?? 'Barang' }}: {{ number_format((float) $detail->jumlah_diminta, 2, ',', '.') }} {{ $detail->barang?->satuanDasar?->kode_satuan ?? '' }}
+                                                <span class="font-normal text-ink-500">(stok tersedia {{ number_format((float) ($stokPermintaan[$detail->id_detail]['qty_tersedia'] ?? 0), 2, ',', '.') }})</span>
+                                            </span>
+                                        @endforeach
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <span class="text-xs font-semibold {{ $pr->status_badge_class }}">{{ $pr->status_label }}</span>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-right">
+                                        @if ($pr->status === 'diajukan')
+                                            <div class="flex items-center justify-end gap-1.5">
+                                                <form method="POST" action="{{ route('gudang.permintaan-pengadaan.update-status', $pr->id_permintaan) }}" class="inline">
+                                                    @csrf
+                                                    @method('PATCH')
+                                                    <input type="hidden" name="status" value="disetujui">
+                                                    <button type="submit" class="rounded-sm bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800">Setujui</button>
+                                                </form>
+                                                <form method="POST" action="{{ route('gudang.permintaan-pengadaan.update-status', $pr->id_permintaan) }}" class="inline">
+                                                    @csrf
+                                                    @method('PATCH')
+                                                    <input type="hidden" name="status" value="ditolak">
+                                                    <button type="submit" class="rounded-sm border border-paper-300 bg-white px-3 py-1 text-xs font-semibold text-ink-700 hover:border-ink-500">Tolak</button>
+                                                </form>
+                                            </div>
+                                        @elseif ($pr->status === 'disetujui')
+                                            <span class="text-xs text-emerald-700">Menunggu tindak lanjut Pembelian.</span>
+                                        @elseif ($pr->status === 'jadi_pembelian')
+                                            <span class="text-xs text-emerald-700">Sudah diproses Pembelian.</span>
                                         @else
                                             <span class="text-xs text-ink-400">—</span>
                                         @endif

@@ -157,10 +157,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [GudangDashboardController::class, 'index'])->name('index');
         Route::get('pencocokan-surplus-defisit', [PencocokanSurplusDefisitController::class, 'index'])
             ->name('pencocokan-surplus-defisit.index');
-        Route::get('permintaan-pengadaan', [GudangPermintaanPengadaanController::class, 'index'])
-            ->name('permintaan-pengadaan.index');
-        Route::get('permintaan-pengadaan/{id}', [GudangPermintaanPengadaanController::class, 'show'])
-            ->whereNumber('id')->name('permintaan-pengadaan.show');
         Route::patch('permintaan-pengadaan/{id}/status', [GudangPermintaanPengadaanController::class, 'updateStatus'])
             ->whereNumber('id')->name('permintaan-pengadaan.update-status');
         Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])

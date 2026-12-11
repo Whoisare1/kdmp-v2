@@ -21,11 +21,6 @@ class KedaluwarsaNotificationService
             ->join('gudang as g', 'g.id_gudang', '=', 'sb.id_gudang')
             ->join('master_barang as mb', 'mb.id_barang', '=', 'sb.id_barang')
             ->leftJoin('satuan as s', 's.id', '=', 'mb.id_satuan_dasar')
-            ->join('barang_per_koperasi as bpk', function ($join): void {
-                $join->on('bpk.id_entitas', '=', 'g.id_entitas')
-                    ->on('bpk.id_barang', '=', 'sb.id_barang')
-                    ->where('bpk.lacak_batch', true);
-            })
             ->where('sb.qty_on_hand', '>', 0)
             ->whereNotNull('sb.tanggal_kedaluwarsa')
             ->where('sb.tanggal_kedaluwarsa', '<=', $batasSegera)
@@ -92,13 +87,13 @@ class KedaluwarsaNotificationService
             if ($sudahLewat) {
                 $title = "Barang Kedaluwarsa: {$batch->nama_barang}";
                 $message = "{$kodeBatch} di {$batch->nama_gudang} sudah kedaluwarsa pada {$tglFormatted} dengan sisa {$qtyFormatted}{$satuan}. Segera pisahkan atau catat kerusakan barang.";
-                $url = route('gudang.batch.index', ['status' => 'kedaluwarsa']);
+                $url = route('gudang.batch.index', ['status' => 'kedaluwarsa'], false);
             } else {
                 $sisaHari = (int) $hariIni->diffInDays($tglKedaluwarsa);
                 $keteranganHari = $sisaHari === 0 ? 'hari ini' : "dalam {$sisaHari} hari";
                 $title = "Mendekati Kedaluwarsa: {$batch->nama_barang}";
                 $message = "{$kodeBatch} di {$batch->nama_gudang} akan kedaluwarsa {$keteranganHari} ({$tglFormatted}) dengan sisa {$qtyFormatted}{$satuan}.";
-                $url = route('gudang.batch.index', ['status' => 'segera']);
+                $url = route('gudang.batch.index', ['status' => 'segera'], false);
             }
 
             $notifikasi = new AppNotification(

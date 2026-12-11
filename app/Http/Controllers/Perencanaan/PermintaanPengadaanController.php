@@ -407,7 +407,7 @@ class PermintaanPengadaanController extends ModuleCrudController
         $notifikasi = new AppNotification(
             title: "PR {$permintaan->kode_permintaan} menunggu tinjauan Gudang",
             message: 'Perencanaan mengajukan permintaan pengadaan. Periksa stok dan tindak lanjuti PR ini.',
-            url: route('gudang.permintaan-pengadaan.show', $permintaan->id_permintaan),
+            url: route('gudang.pencocokan-surplus-defisit.index').'#permintaan-pengadaan',
             data: [
                 'type' => 'permintaan_pengadaan_diajukan',
                 'id_entitas' => (int) $permintaan->id_entitas,
