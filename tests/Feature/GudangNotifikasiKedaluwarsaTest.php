@@ -132,6 +132,36 @@ class GudangNotifikasiKedaluwarsaTest extends TestCase
             ->assertSee('Mendekati Kedaluwarsa:')
             ->assertSee('BATCH-EXPIRED')
             ->assertSee('BATCH-SOON');
+
+        $this->get(route('gudang.batch.index', ['status' => 'kedaluwarsa']))->assertOk();
+        $this->get(route('gudang.batch.index', ['status' => 'segera']))->assertOk();
+    }
+
+    public function test_notifikasi_mendekati_kedaluwarsa_tetap_dikirim_saat_pelacakan_batch_dinonaktifkan(): void
+    {
+        DB::table('barang_per_koperasi')
+            ->where('id_entitas', $this->idEntitas)
+            ->where('id_barang', $this->idBarang)
+            ->update(['lacak_batch' => false]);
+
+        $batchId = DB::table('stok_batch')->insertGetId([
+            'id_gudang' => $this->idGudang,
+            'id_barang' => $this->idBarang,
+            'kode_batch' => 'BATCH-SEGERA-NONTRACK',
+            'tanggal_kedaluwarsa' => now()->addDays(5)->toDateString(),
+            'qty_on_hand' => 3,
+            'is_stok_awal' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->artisan('gudang:cek-kedaluwarsa')->assertExitCode(0);
+
+        $notifikasi = $this->adminGudang->notifications()->firstOrFail();
+        $this->assertSame('batch_mendekati_kedaluwarsa', $notifikasi->data['type']);
+        $this->assertSame($batchId, $notifikasi->data['id_batch']);
+        $this->assertSame(route('gudang.batch.index', ['status' => 'segera']), $notifikasi->data['url']);
+        $this->actingAs($this->adminGudang)->get($notifikasi->data['url'])->assertOk();
     }
 
     private function buatEntitas(string $kode, string $nama): int

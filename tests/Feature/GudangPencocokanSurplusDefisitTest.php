@@ -837,6 +837,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $this->assertSame('pengadaan_stok_minimum', $notifikasi->data['type']);
         $this->assertStringContainsString('batas minimum', $notifikasi->data['message']);
         $this->assertSame(route('perencanaan.rekomendasi-pengadaan.index'), $notifikasi->data['url']);
+        $this->actingAs($this->penggunaDefisit)->get($notifikasi->data['url'])->assertOk();
         $this->assertSame('15.0000', $notifikasi->data['qty_saran_pengadaan']);
         $this->assertSame(25.0, (float) DB::table('stok')->where('id_gudang', $this->idGudangDefisit)->where('id_barang', $this->idBarang)->value('qty_on_hand'));
     }
@@ -862,6 +863,14 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $this->assertSame('20.0000', $notifikasi->data['qty_tersedia']);
         $this->assertSame('20.0000', $notifikasi->data['qty_saran_pengadaan']);
         $this->assertSame(route('perencanaan.rekomendasi-pengadaan.index'), $notifikasi->data['url']);
+        $this->actingAs($manajer)->get($notifikasi->data['url'])->assertOk();
+
+        $notifikasiGudang = $this->penggunaDefisit->notifications()
+            ->get()
+            ->first(fn ($item) => ($item->data['type'] ?? null) === 'stok_minimum');
+        $this->assertNotNull($notifikasiGudang);
+        $this->assertSame(route('gudang.stok.index', ['status' => 'menipis']), $notifikasiGudang->data['url']);
+        $this->actingAs($this->penggunaDefisit)->get($notifikasiGudang->data['url'])->assertOk();
     }
 
     public function test_pencocokan_dan_permintaan_mengonversi_stok_ke_satuan_perencanaan(): void
