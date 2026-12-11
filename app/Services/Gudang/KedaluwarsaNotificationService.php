@@ -87,13 +87,13 @@ class KedaluwarsaNotificationService
             if ($sudahLewat) {
                 $title = "Barang Kedaluwarsa: {$batch->nama_barang}";
                 $message = "{$kodeBatch} di {$batch->nama_gudang} sudah kedaluwarsa pada {$tglFormatted} dengan sisa {$qtyFormatted}{$satuan}. Segera pisahkan atau catat kerusakan barang.";
-                $url = route('gudang.batch.index', ['status' => 'kedaluwarsa']);
+                $url = route('gudang.batch.index', ['status' => 'kedaluwarsa'], false);
             } else {
                 $sisaHari = (int) $hariIni->diffInDays($tglKedaluwarsa);
                 $keteranganHari = $sisaHari === 0 ? 'hari ini' : "dalam {$sisaHari} hari";
                 $title = "Mendekati Kedaluwarsa: {$batch->nama_barang}";
                 $message = "{$kodeBatch} di {$batch->nama_gudang} akan kedaluwarsa {$keteranganHari} ({$tglFormatted}) dengan sisa {$qtyFormatted}{$satuan}.";
-                $url = route('gudang.batch.index', ['status' => 'segera']);
+                $url = route('gudang.batch.index', ['status' => 'segera'], false);
             }
 
             $notifikasi = new AppNotification(

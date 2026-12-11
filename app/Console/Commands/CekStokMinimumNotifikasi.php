@@ -114,7 +114,7 @@ class CekStokMinimumNotifikasi extends Command
                 $pengguna->notify(new AppNotification(
                     title: "Stok Menipis: {$barang->nama_barang}",
                     message: "Stok {$barang->nama_barang} tinggal {$barang->qty_tersedia} {$barang->kode_satuan}, di bawah minimum {$barang->stok_minimum} {$barang->kode_satuan}.",
-                    url: route('gudang.stok.index') . '?status=menipis',
+                    url: route('gudang.stok.index', ['status' => 'menipis'], false),
                     data: [
                         'type'        => 'stok_minimum',
                         'id_barang'   => $barang->id_barang,

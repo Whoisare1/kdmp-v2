@@ -114,6 +114,15 @@ class GudangNotifikasiKedaluwarsaTest extends TestCase
             $notifGudang->pluck('data.id_batch')->all(),
         );
 
+        $notifikasiLama = $this->adminGudang->notifications()
+            ->where('id', $notifGudang->first()->id)
+            ->firstOrFail();
+        $dataLama = $notifikasiLama->data;
+        $dataLama['url'] = 'http://localhost/gudang/batch?status=segera';
+        DB::table('notifications')->where('id', $notifikasiLama->id)->update([
+            'data' => json_encode($dataLama),
+        ]);
+
         $this->assertCount(2, $this->manajer->notifications()->get());
         $this->assertCount(0, $this->kasir->notifications()->get());
         $this->assertCount(0, $this->adminGudangLain->notifications()->get());
@@ -131,7 +140,8 @@ class GudangNotifikasiKedaluwarsaTest extends TestCase
             ->assertSee('Barang Kedaluwarsa:')
             ->assertSee('Mendekati Kedaluwarsa:')
             ->assertSee('BATCH-EXPIRED')
-            ->assertSee('BATCH-SOON');
+            ->assertSee('BATCH-SOON')
+            ->assertSee('href="/gudang/batch?status=segera"', false);
 
         $this->get(route('gudang.batch.index', ['status' => 'kedaluwarsa']))->assertOk();
         $this->get(route('gudang.batch.index', ['status' => 'segera']))->assertOk();
@@ -160,7 +170,7 @@ class GudangNotifikasiKedaluwarsaTest extends TestCase
         $notifikasi = $this->adminGudang->notifications()->firstOrFail();
         $this->assertSame('batch_mendekati_kedaluwarsa', $notifikasi->data['type']);
         $this->assertSame($batchId, $notifikasi->data['id_batch']);
-        $this->assertSame(route('gudang.batch.index', ['status' => 'segera']), $notifikasi->data['url']);
+        $this->assertSame(route('gudang.batch.index', ['status' => 'segera'], false), $notifikasi->data['url']);
         $this->actingAs($this->adminGudang)->get($notifikasi->data['url'])->assertOk();
     }
 

@@ -35,7 +35,7 @@ class StokMinimumNotificationService
         $notifikasi = new AppNotification(
             title: "Perlu tinjauan pengadaan: {$namaBarang}",
             message: "Stok tersedia {$this->formatQty($qtyTersedia)} {$kodeSatuan}, batas minimum {$this->formatQty($stokMinimum)} {$kodeSatuan}. {$pesanSaran}",
-            url: route('perencanaan.rekomendasi-pengadaan.index'),
+            url: route('perencanaan.rekomendasi-pengadaan.index', [], false),
             data: [
                 'type' => 'pengadaan_stok_minimum',
                 'sumber' => 'gudang_stok_minimum',
