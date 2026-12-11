@@ -357,7 +357,7 @@ class PerencanaanRealisticDataSeeder extends Seeder
     private function saveHasilKalkulasi($idWilayah, $idKomoditas, $kebutuhan, $tersedia, $rekomendasi): void
     {
         $selisih = $tersedia - $kebutuhan;
-        $status = $selisih > 0 ? 'surplus' : ($selisih < 0 ? 'defisit' : 'seimbang');
+        $statusSurplusDefisit = $selisih > 0 ? 'surplus' : ($selisih < 0 ? 'defisit' : 'seimbang');
         $kecukupan = round(($tersedia / max($kebutuhan, 1)) * 100, 2);
 
         HasilKalkulasi::updateOrCreate(
@@ -372,8 +372,11 @@ class PerencanaanRealisticDataSeeder extends Seeder
                 'total_ketersediaan' => $tersedia,
                 'selisih' => $selisih,
                 'persentase_kecukupan' => $kecukupan,
-                'status_surplus_defisit' => $status,
+                'status_surplus_defisit' => $statusSurplusDefisit,
                 'alasan_rekomendasi' => $rekomendasi,
+                'prioritas' => 1,
+                'versi' => 1,  // ✅ Versi untuk filtering di laporan
+                'status' => 'disetujui',  // ✅ Status harus 'disetujui' atau 'resmi' agar muncul di laporan
             ]
         );
     }
