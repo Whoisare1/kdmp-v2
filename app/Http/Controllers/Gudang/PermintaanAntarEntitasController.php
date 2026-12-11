@@ -8,6 +8,9 @@ use App\Models\Gudang\PermintaanAntarEntitas;
 use App\Models\Gudang\RekomendasiSurplusDefisit;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KebutuhanKomoditas;
+use App\Models\Pengguna;
+use App\Models\Tenant\Entitas;
+use App\Notifications\AppNotification;
 use App\Services\Gudang\StokPerencanaanService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +35,7 @@ class PermintaanAntarEntitasController extends Controller
         $entitasId = (int) (auth()->user()->id_entitas ?? 0);
         $wilayahId = $this->wilayahAktifId();
 
-        DB::transaction(function () use ($validated, $entitasId, $wilayahId): PermintaanAntarEntitas {
+        $permintaan = DB::transaction(function () use ($validated, $entitasId, $wilayahId): PermintaanAntarEntitas {
                 $hasilTerkunci = HasilKalkulasi::query()
                     ->with(['wilayah', 'komoditas'])
                     ->whereIn('id_hasil', [
@@ -163,26 +166,48 @@ class PermintaanAntarEntitasController extends Controller
                 }
 
             return PermintaanAntarEntitas::query()->create([
-                    'id_entitas_pengaju' => $entitasId,
-                    'id_entitas_penerima' => (int) $entitasPenerima->id_entitas,
-                    'id_hasil_pengaju' => $hasilPengaju->id_hasil,
-                    'id_hasil_penerima' => $hasilPenerima->id_hasil,
-                    'jenis_permintaan' => $pengajuSebagaiPenjual ? 'tawaran_jual' : 'permintaan_beli',
-                    'nama_komoditas' => (string) $hasilPengaju->komoditas?->nama,
-                    'tahun' => $hasilPengaju->tahun,
-                    'bulan' => $hasilPengaju->bulan,
-                    'qty_rekomendasi' => number_format($qtyRekomendasi, 4, '.', ''),
-                    'satuan' => $satuanPengaju,
-                    'status' => 'terkirim',
-                    'created_by' => auth()->id(),
+                'id_entitas_pengaju' => $entitasId,
+                'id_entitas_penerima' => (int) $entitasPenerima->id_entitas,
+                'id_hasil_pengaju' => $hasilPengaju->id_hasil,
+                'id_hasil_penerima' => $hasilPenerima->id_hasil,
+                'jenis_permintaan' => $pengajuSebagaiPenjual ? 'tawaran_jual' : 'permintaan_beli',
+                'nama_komoditas' => (string) $hasilPengaju->komoditas?->nama,
+                'tahun' => $hasilPengaju->tahun,
+                'bulan' => $hasilPengaju->bulan,
+                'qty_rekomendasi' => number_format($qtyRekomendasi, 4, '.', ''),
+                'satuan' => $satuanPengaju,
+                'status' => 'terkirim',
+                'created_by' => auth()->id(),
             ]);
         });
 
-        return redirect()->back()->with('success', 'Permintaan Gudang berhasil dikirim sebagai informasi tindak lanjut. Tidak ada stok atau transaksi yang diubah.');
+        $namaPengaju = Entitas::query()->whereKey($entitasId)->value('nama_entitas') ?? 'Desa mitra';
+        $jenisLabel = $permintaan->jenis_permintaan === 'tawaran_jual' ? 'tawaran jual' : 'permintaan beli';
+        $qtyFormatted = rtrim(rtrim(number_format((float) $permintaan->qty_rekomendasi, 4, ',', '.'), '0'), ',');
+        foreach ([(int) $permintaan->id_entitas_pengaju, (int) $permintaan->id_entitas_penerima] as $entitasTujuan) {
+            $this->kirimNotifikasiEntitas(
+                entitasId: $entitasTujuan,
+                kodePeran: ['admin_gudang'],
+                notifikasi: new AppNotification(
+                    title: "Persetujuan Perencanaan Pengadaan: {$permintaan->nama_komoditas}",
+                    message: "{$namaPengaju} mengajukan {$jenisLabel} {$qtyFormatted} {$permintaan->satuan} {$permintaan->nama_komoditas} ({$permintaan->bulan}/{$permintaan->tahun}). Gudang kedua desa perlu memberi keputusan.",
+                    url: route('gudang.pencocokan-surplus-defisit.index'),
+                    data: [
+                        'type' => 'gudang_permintaan_masuk',
+                        'id_entitas' => $entitasTujuan,
+                        'id_permintaan_gudang' => (int) $permintaan->id_permintaan_gudang,
+                    ],
+                ),
+            );
+        }
+
+        return redirect()->back()->with('success', 'Pengajuan Perencanaan Pengadaan dikirim ke Gudang kedua desa. Stok dan transaksi belum berubah.');
     }
 
     public function respond(Request $request, int $id): RedirectResponse
     {
+        $this->pastikanAdminGudang();
+
         $validated = $request->validate([
             'status' => ['required', 'in:disetujui,ditolak'],
         ]);
@@ -201,51 +226,70 @@ class PermintaanAntarEntitasController extends Controller
                 throw new NotFoundHttpException('Permintaan tidak ditemukan untuk entitas aktif.');
             }
 
-            if ($permintaan->status !== 'terkirim') {
+            if (! in_array($permintaan->status, ['terkirim', 'disetujui'], true)) {
                 throw ValidationException::withMessages([
                     'status' => 'Permintaan ini sudah ditindaklanjuti.',
                 ]);
             }
 
-            if ($validated['status'] === 'ditolak') {
-                $permintaan->update(['status' => 'ditolak']);
-
-                return $permintaan;
+            foreach ([
+                ['id_persetujuan_pengaju', 'tgl_persetujuan_pengaju', 'id_entitas_pengaju'],
+                ['id_persetujuan_penerima', 'tgl_persetujuan_penerima', 'id_entitas_penerima'],
+            ] as [$kolomId, $kolomTgl, $kolomEntitas]) {
+                if (! $this->persetujuanGudangSah(
+                    $permintaan->{$kolomId},
+                    (int) $permintaan->{$kolomEntitas},
+                )) {
+                    $permintaan->{$kolomId} = null;
+                    $permintaan->{$kolomTgl} = null;
+                }
             }
 
-            $sisi = (int) $permintaan->id_entitas_pengaju === $entitasId
-                ? 'pengaju'
-                : 'penerima';
-            $kolomWaktu = 'tgl_persetujuan_'.$sisi;
-            $kolomPengguna = 'id_persetujuan_'.$sisi;
+            if (
+                $permintaan->status === 'disetujui'
+                && (
+                    $permintaan->tgl_persetujuan_pengaju === null
+                    || $permintaan->tgl_persetujuan_penerima === null
+                    || ! $this->persetujuanGudangSah($permintaan->id_persetujuan_pengaju, (int) $permintaan->id_entitas_pengaju)
+                    || ! $this->persetujuanGudangSah($permintaan->id_persetujuan_penerima, (int) $permintaan->id_entitas_penerima)
+                )
+            ) {
+                $permintaan->status = 'terkirim';
+                $permintaan->disetujui_penuh_pada = null;
+            }
 
-            if ($permintaan->{$kolomWaktu} !== null) {
+            $menyetujuiSebagaiPengaju = (int) $permintaan->id_entitas_pengaju === $entitasId;
+            $kolomIdPersetujuan = $menyetujuiSebagaiPengaju
+                ? 'id_persetujuan_pengaju'
+                : 'id_persetujuan_penerima';
+            $kolomTglPersetujuan = $menyetujuiSebagaiPengaju
+                ? 'tgl_persetujuan_pengaju'
+                : 'tgl_persetujuan_penerima';
+
+            if ($permintaan->{$kolomTglPersetujuan} !== null) {
                 throw ValidationException::withMessages([
-                    'status' => 'Entitas aktif sudah memberikan persetujuan untuk permintaan ini.',
+                    'status' => 'Gudang entitas aktif sudah memberi keputusan untuk permintaan ini.',
                 ]);
             }
 
-            $permintaan->setAttribute($kolomWaktu, now());
-            $permintaan->setAttribute($kolomPengguna, auth()->id());
+            $permintaan->{$kolomIdPersetujuan} = auth()->id();
+            $permintaan->{$kolomTglPersetujuan} = now();
 
-            $sisiLain = $sisi === 'pengaju' ? 'penerima' : 'pengaju';
-            if ($permintaan->{'tgl_persetujuan_'.$sisiLain} !== null) {
-                $hasilPengaju = HasilKalkulasi::query()->find($permintaan->id_hasil_pengaju);
-                $hasilPenerima = HasilKalkulasi::query()->find($permintaan->id_hasil_penerima);
-
-                if (
-                    ! $hasilPengaju
-                    || ! $hasilPenerima
-                    || ! $this->hasilResmiTerbaru($hasilPengaju)
-                    || ! $this->hasilResmiTerbaru($hasilPenerima)
-                ) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Hasil kalkulasi resmi telah berubah. Buat pengajuan baru berdasarkan hasil resmi terbaru.',
-                    ]);
-                }
-
+            if ($validated['status'] === 'ditolak') {
+                $permintaan->status = 'ditolak';
+            } elseif (
+                $permintaan->tgl_persetujuan_pengaju !== null
+                && $permintaan->tgl_persetujuan_penerima !== null
+                && $this->persetujuanGudangSah(
+                    $permintaan->id_persetujuan_pengaju,
+                    (int) $permintaan->id_entitas_pengaju,
+                )
+                && $this->persetujuanGudangSah(
+                    $permintaan->id_persetujuan_penerima,
+                    (int) $permintaan->id_entitas_penerima,
+                )
+            ) {
                 $permintaan->disetujui_penuh_pada = now();
-                $this->buatRekomendasiTransaksi($permintaan, $hasilPengaju, $hasilPenerima);
                 $permintaan->status = 'disetujui';
             }
 
@@ -254,10 +298,12 @@ class PermintaanAntarEntitasController extends Controller
             return $permintaan;
         });
 
+        $this->notifikasiRespond($permintaan, $entitasId);
+
         $pesan = match ($permintaan->status) {
-            'disetujui' => 'Persetujuan kedua entitas lengkap. Stok surplus telah direservasi selama 48 jam; rekomendasi siap dilempar.',
+            'disetujui' => 'Gudang kedua desa telah menyetujui permintaan. Stok belum berubah; rekomendasi dapat ditindaklanjuti.',
             'ditolak' => 'Permintaan ditolak.',
-            default => 'Persetujuan entitas aktif tercatat; menunggu persetujuan entitas lainnya.',
+            default => 'Keputusan Gudang entitas ini tercatat. Menunggu keputusan Gudang desa mitra.',
         };
 
         return redirect()->back()->with('success', $pesan);
@@ -265,8 +311,11 @@ class PermintaanAntarEntitasController extends Controller
 
     public function dispatch(Request $request, int $id): RedirectResponse
     {
-        $entitasId = (int) (auth()->user()->id_entitas ?? 0);
-        $sudahDilempar = DB::transaction(function () use ($id, $entitasId): bool {
+        $this->pastikanAdminGudang();
+
+        $entitasId = $this->entitasAktifId();
+        $permintaan = null;
+        $sudahDilempar = DB::transaction(function () use ($id, $entitasId, &$permintaan): bool {
             $permintaan = PermintaanAntarEntitas::query()
                 ->where('id_permintaan_gudang', $id)
                 ->where(fn ($query) => $query
@@ -286,9 +335,11 @@ class PermintaanAntarEntitasController extends Controller
             if (
                 $permintaan->tgl_persetujuan_pengaju === null
                 || $permintaan->tgl_persetujuan_penerima === null
+                || ! $this->persetujuanGudangSah($permintaan->id_persetujuan_pengaju, (int) $permintaan->id_entitas_pengaju)
+                || ! $this->persetujuanGudangSah($permintaan->id_persetujuan_penerima, (int) $permintaan->id_entitas_penerima)
             ) {
                 throw ValidationException::withMessages([
-                    'status' => 'Persetujuan lengkap dari kedua entitas belum tercatat.',
+                    'status' => 'Persetujuan Gudang kedua desa belum lengkap atau perlu dikonfirmasi ulang oleh petugas Gudang.',
                 ]);
             }
 
@@ -296,6 +347,22 @@ class PermintaanAntarEntitasController extends Controller
                 throw ValidationException::withMessages([
                     'status' => 'Status permintaan saat ini tidak dapat dilempar.',
                 ]);
+            }
+
+            $sudahAdaRekomendasi = RekomendasiSurplusDefisit::query()
+                ->where('id_pengajuan_gudang', $permintaan->id_permintaan_gudang)
+                ->exists();
+            if (! $sudahAdaRekomendasi) {
+                $hasilPengaju = HasilKalkulasi::query()->find($permintaan->id_hasil_pengaju);
+                $hasilPenerima = HasilKalkulasi::query()->find($permintaan->id_hasil_penerima);
+                if (! $hasilPengaju || ! $hasilPenerima) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Hasil kalkulasi pengajuan tidak tersedia; rekomendasi belum dapat diteruskan.',
+                    ]);
+                }
+
+                $this->buatRekomendasiTransaksi($permintaan, $hasilPengaju, $hasilPenerima);
+                $permintaan->save();
             }
 
             $rekomendasi = RekomendasiSurplusDefisit::query()
@@ -316,6 +383,10 @@ class PermintaanAntarEntitasController extends Controller
             return false;
         });
 
+        if (! $sudahDilempar) {
+            $this->notifikasiDispatch($permintaan);
+        }
+
         $pesan = $sudahDilempar
             ? 'Rekomendasi sudah pernah dilempar; tidak ada transaksi yang dibuat.'
             : 'Rekomendasi berhasil dilempar ke daftar Penjualan dan Pembelian. Transaksi tetap dipilih dan disimpan oleh masing-masing modul.';
@@ -325,7 +396,9 @@ class PermintaanAntarEntitasController extends Controller
 
     private function hasilResmiTerbaru(HasilKalkulasi $hasil): bool
     {
-        if ($hasil->status !== 'disetujui') {
+        $statusResmi = ['disetujui', 'resmi'];
+
+        if (! in_array($hasil->status, $statusResmi, true)) {
             return false;
         }
 
@@ -334,10 +407,20 @@ class PermintaanAntarEntitasController extends Controller
             ->where('id_komoditas', $hasil->id_komoditas)
             ->where('tahun', $hasil->tahun)
             ->where('bulan', $hasil->bulan)
-            ->where('status', 'disetujui')
+            ->whereIn('status', $statusResmi)
             ->max('versi');
 
         return (int) $hasil->versi === (int) $versiTerbaru;
+    }
+
+    private function persetujuanGudangSah(?int $idPengguna, int $idEntitas): bool
+    {
+        return $idPengguna !== null
+            && Pengguna::query()
+                ->whereKey($idPengguna)
+                ->where('id_entitas', $idEntitas)
+                ->whereHas('peran', fn ($query) => $query->where('kode', 'admin_gudang'))
+                ->exists();
     }
 
     private function satuanHasil(HasilKalkulasi $hasil): ?string
@@ -648,4 +731,122 @@ class PermintaanAntarEntitasController extends Controller
         return $id === null ? null : (int) $id;
     }
 
+    private function notifikasiRespond(PermintaanAntarEntitas $permintaan, int $entitasAktifId): void
+    {
+        $entitasLawanId = (int) $permintaan->id_entitas_pengaju === $entitasAktifId
+            ? (int) $permintaan->id_entitas_penerima
+            : (int) $permintaan->id_entitas_pengaju;
+
+        $namaAktif = Entitas::query()->whereKey($entitasAktifId)->value('nama_entitas') ?? 'Desa mitra';
+        $qtyFormatted = rtrim(rtrim(number_format((float) $permintaan->qty_rekomendasi, 4, ',', '.'), '0'), ',');
+
+        if ($permintaan->status === 'ditolak') {
+            $this->kirimNotifikasiEntitas(
+                entitasId: $entitasLawanId,
+                kodePeran: ['admin_gudang', 'manajer'],
+                notifikasi: new AppNotification(
+                    title: "Permintaan Antar Desa Ditolak: {$permintaan->nama_komoditas}",
+                    message: "{$namaAktif} menolak pencocokan {$permintaan->nama_komoditas} ({$qtyFormatted} {$permintaan->satuan}).",
+                    url: route('gudang.pencocokan-surplus-defisit.index'),
+                    data: [
+                        'type' => 'gudang_permintaan_ditolak',
+                        'id_entitas' => $entitasLawanId,
+                        'id_permintaan_gudang' => (int) $permintaan->id_permintaan_gudang,
+                    ],
+                ),
+            );
+
+            return;
+        }
+
+        if ($permintaan->status === 'disetujui') {
+            $this->kirimNotifikasiEntitas(
+                entitasId: $entitasLawanId,
+                kodePeran: ['admin_gudang', 'manajer'],
+                notifikasi: new AppNotification(
+                    title: "Permintaan Antar Desa Disetujui Penuh: {$permintaan->nama_komoditas}",
+                    message: "Gudang kedua desa menyetujui permintaan {$permintaan->nama_komoditas} ({$qtyFormatted} {$permintaan->satuan}). Stok belum berubah; permintaan siap ditindaklanjuti.",
+                    url: route('gudang.pencocokan-surplus-defisit.index'),
+                    data: [
+                        'type' => 'gudang_permintaan_disetujui',
+                        'id_entitas' => $entitasLawanId,
+                        'id_permintaan_gudang' => (int) $permintaan->id_permintaan_gudang,
+                    ],
+                ),
+            );
+
+            return;
+        }
+
+        $this->kirimNotifikasiEntitas(
+            entitasId: $entitasLawanId,
+            kodePeran: ['admin_gudang', 'manajer'],
+            notifikasi: new AppNotification(
+                title: "Menunggu Persetujuan Anda: {$permintaan->nama_komoditas}",
+                message: "Gudang {$namaAktif} telah menyetujui permintaan {$permintaan->nama_komoditas} ({$qtyFormatted} {$permintaan->satuan}). Gudang desa ini perlu memberi keputusan.",
+                url: route('gudang.pencocokan-surplus-defisit.index'),
+                data: [
+                    'type' => 'gudang_permintaan_menunggu_persetujuan',
+                    'id_entitas' => $entitasLawanId,
+                    'id_permintaan_gudang' => (int) $permintaan->id_permintaan_gudang,
+                ],
+            ),
+        );
+    }
+
+    private function notifikasiDispatch(PermintaanAntarEntitas $permintaan): void
+    {
+        $pengajuMenjual = $permintaan->jenis_permintaan === 'tawaran_jual';
+        $idPenjual = $pengajuMenjual ? (int) $permintaan->id_entitas_pengaju : (int) $permintaan->id_entitas_penerima;
+        $idPembeli = $pengajuMenjual ? (int) $permintaan->id_entitas_penerima : (int) $permintaan->id_entitas_pengaju;
+        $qtyFormatted = rtrim(rtrim(number_format((float) $permintaan->qty_rekomendasi, 4, ',', '.'), '0'), ',');
+
+        $this->kirimNotifikasiEntitas(
+            entitasId: $idPenjual,
+            kodePeran: ['kasir', 'manajer'],
+            notifikasi: new AppNotification(
+                title: "Rekomendasi Penjualan Antar Desa: {$permintaan->nama_komoditas}",
+                message: "Rekomendasi penjualan {$qtyFormatted} {$permintaan->satuan} {$permintaan->nama_komoditas} sudah masuk ke daftar antrean Penjualan.",
+                url: route('penjualan.penjualan.index'),
+                data: [
+                    'type' => 'gudang_rekomendasi_dilempar',
+                    'arah' => 'penjualan',
+                    'id_entitas' => $idPenjual,
+                    'id_permintaan_gudang' => (int) $permintaan->id_permintaan_gudang,
+                ],
+            ),
+        );
+
+        $this->kirimNotifikasiEntitas(
+            entitasId: $idPembeli,
+            kodePeran: ['pembelian', 'admin_gudang', 'manajer'],
+            notifikasi: new AppNotification(
+                title: "Rekomendasi Pembelian Antar Desa: {$permintaan->nama_komoditas}",
+                message: "Rekomendasi pembelian {$qtyFormatted} {$permintaan->satuan} {$permintaan->nama_komoditas} sudah masuk ke daftar antrean Pembelian.",
+                url: route('pembelian.pembelian.index'),
+                data: [
+                    'type' => 'gudang_rekomendasi_dilempar',
+                    'arah' => 'pembelian',
+                    'id_entitas' => $idPembeli,
+                    'id_permintaan_gudang' => (int) $permintaan->id_permintaan_gudang,
+                ],
+            ),
+        );
+    }
+
+    private function kirimNotifikasiEntitas(int $entitasId, array $kodePeran, AppNotification $notifikasi): void
+    {
+        $penerima = Pengguna::query()
+            ->where('id_entitas', $entitasId)
+            ->where('is_active', true)
+            ->whereHas('peran', fn ($query) => $query->whereIn('kode', $kodePeran))
+            ->get();
+
+        $penerima->each(fn (Pengguna $pengguna) => $pengguna->notify($notifikasi));
+    }
+
+    private function pastikanAdminGudang(): void
+    {
+        abort_unless(auth()->user()?->hasPeran('admin_gudang'), 403);
+    }
 }

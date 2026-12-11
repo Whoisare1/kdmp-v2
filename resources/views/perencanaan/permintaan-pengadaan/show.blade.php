@@ -13,17 +13,11 @@
             </div>
             <div class="flex items-center gap-3">
                 <span class="rounded-full px-3 py-1 text-xs {{ $item->status_badge_class }}">{{ $item->status_label }}</span>
-                @if (in_array($item->status, ['draft', 'diajukan']))
-                    <form method="POST" action="{{ route('perencanaan.permintaan-pengadaan.tolak', $item->id_permintaan) }}" onsubmit="return confirm('Apakah Anda yakin ingin menolak permintaan pengadaan ini?');" class="inline">
-                        @csrf
-                        <button type="submit" class="rounded-sm border border-merah-300 bg-white px-3 py-2 text-sm font-medium text-merah-700 hover:bg-merah-50 shadow-sm transition">
-                            ✕ Tolak PR
-                        </button>
-                    </form>
-                    <form method="POST" action="{{ route('perencanaan.permintaan-pengadaan.setujui', $item->id_permintaan) }}" class="inline">
+                @if ($item->status === 'draft')
+                    <form method="POST" action="{{ route('perencanaan.permintaan-pengadaan.ajukan', $item->id_permintaan) }}" class="inline">
                         @csrf
                         <button type="submit" class="rounded-sm bg-sawah-600 px-4 py-2 text-sm font-medium text-white hover:bg-sawah-700 shadow-sm transition">
-                            ✓ Setujui PR
+                            Ajukan ke Gudang
                         </button>
                     </form>
                 @elseif ($item->status === 'ditolak')
@@ -33,6 +27,8 @@
                             ↺ Kembalikan ke Draft
                         </button>
                     </form>
+                @elseif ($item->status === 'diajukan')
+                    <span class="text-sm text-amber-800">Menunggu pemeriksaan dan persetujuan Gudang.</span>
                 @endif
             </div>
         </div>
@@ -56,32 +52,14 @@
                 @endif
             </div>
         @endif
+        @if ($item->status === 'disetujui')
+            <div class="rounded-sm border border-sawah-200 bg-sawah-50 p-4 text-sm text-sawah-900">
+                PR telah disetujui Gudang dan dapat dipilih oleh petugas Pembelian. Transaksi tetap dibuat secara terpisah di modul Pembelian.
+            </div>
+        @endif
 
         <div class="flex items-center justify-between gap-4">
             <a href="{{ route('perencanaan.rekomendasi-pengadaan.index') }}" class="inline-block rounded-sm border border-paper-300 px-4 py-2 text-sm text-ink-700 hover:border-merah-400">Kembali</a>
-            @if (in_array($item->status, ['draft', 'diajukan']))
-                <div class="flex items-center gap-3">
-                    <form method="POST" action="{{ route('perencanaan.permintaan-pengadaan.tolak', $item->id_permintaan) }}" onsubmit="return confirm('Apakah Anda yakin ingin menolak permintaan pengadaan ini?');" class="inline">
-                        @csrf
-                        <button type="submit" class="rounded-sm border border-merah-300 bg-white px-4 py-2 text-sm font-medium text-merah-700 hover:bg-merah-50 shadow-sm transition">
-                            ✕ Tolak Permintaan Ini
-                        </button>
-                    </form>
-                    <form method="POST" action="{{ route('perencanaan.permintaan-pengadaan.setujui', $item->id_permintaan) }}" class="inline">
-                        @csrf
-                        <button type="submit" class="rounded-sm bg-sawah-600 px-4 py-2 text-sm font-medium text-white hover:bg-sawah-700 shadow-sm transition">
-                            ✓ Setujui Permintaan Pengadaan Ini
-                        </button>
-                    </form>
-                </div>
-            @elseif ($item->status === 'ditolak')
-                <form method="POST" action="{{ route('perencanaan.permintaan-pengadaan.draft', $item->id_permintaan) }}" class="inline">
-                    @csrf
-                    <button type="submit" class="rounded-sm border border-paper-300 bg-white px-4 py-2 text-sm font-medium text-ink-700 hover:bg-paper-100 shadow-sm transition">
-                        ↺ Kembalikan Status ke Draft
-                    </button>
-                </form>
-            @endif
         </div>
     </div>
 </x-layouts.app>

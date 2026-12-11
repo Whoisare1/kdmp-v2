@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use App\Support\Perencanaan\PeriodeKalkulasi;
+use App\Services\Perencanaan\NotifikasiPermintaanPengadaanService;
 
 class NeracaKomoditasController extends ModuleCrudController
 {
@@ -167,11 +168,14 @@ class NeracaKomoditasController extends ModuleCrudController
             ->orderBy('kelompok_umur')
             ->get();
 
+        $bulanPeriode = PeriodeKalkulasi::detail(
+            PeriodeKalkulasi::fromMonth((int) $hasil->bulan)
+        )['bulan'];
         $ketersediaan = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
             ->where('id_komoditas', $hasil->id_komoditas)
             ->where('tahun', $hasil->tahun)
-            ->where('bulan', $hasil->bulan)
-            ->first();
+            ->whereIn('bulan', $bulanPeriode)
+            ->exists();
 
         $satuan = $rincianKebutuhan->first()?->satuan ?? ($ketersediaan?->satuan ?? 'KG');
 
@@ -246,7 +250,7 @@ class NeracaKomoditasController extends ModuleCrudController
                 'id_unit_usaha' => $barang->id_unit_usaha,
                 'id_gudang' => $gudang->id_gudang,
                 'total_nilai' => 0,
-                'status' => 'draft',
+                'status' => 'diajukan',
                 'catatan' => 'Pengajuan penerimaan surplus dari neraca komoditas. Verifikasi volume dan kualitas sebelum penerimaan gudang.',
                 'created_by' => auth()->id(),
             ]);
@@ -257,11 +261,13 @@ class NeracaKomoditasController extends ModuleCrudController
                 'harga_perkiraan' => 0,
                 'subtotal' => 0,
             ]);
+
+            app(NotifikasiPermintaanPengadaanService::class)->kirimKeGudang($pengajuan);
         });
 
         return redirect()->route('perencanaan.neraca-komoditas.index', [
             'tahun' => $hasil->tahun,
             'bulan' => $hasil->bulan,
-        ])->with('status', 'Pengajuan penerimaan surplus berhasil dibuat sebagai draft untuk diverifikasi gudang.');
+        ])->with('status', 'Pengajuan penerimaan surplus berhasil dikirim ke Gudang untuk diverifikasi.');
     }
 }

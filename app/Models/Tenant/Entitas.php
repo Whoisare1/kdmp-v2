@@ -10,6 +10,11 @@ class Entitas extends Model
     protected $table = 'entitas';
     protected $primaryKey = 'id_entitas';
 
+    public function getConnectionName()
+    {
+        return parent::getConnectionName() ?? config('database.default');
+    }
+
     protected $fillable = [
         'kode_entitas', 'api_key', 'database_akuntansi', 'nama_entitas', 'jenis_entitas', 'id_wilayah', 'badan_hukum_no',
         'tgl_berdiri', 'tahun_buku_awal', 'is_active', 'status'
@@ -30,12 +35,6 @@ class Entitas extends Model
             }
             if ($dirty) {
                 $entitas->saveQuietly();
-            }
-
-            try {
-                \App\Services\TenantAkuntansiService::provisionTenantDatabase($entitas);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Auto-provision DB akuntansi entitas {$entitas->id_entitas} gagal: " . $e->getMessage());
             }
         });
     }

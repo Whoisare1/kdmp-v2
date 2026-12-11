@@ -145,7 +145,7 @@ class DemoPeranService
                 'ringkasan' => 'Penanggung jawab stok fisik komoditas di gudang koperasi. Mengelola penerimaan barang masuk, memantau batch & tanggal kedaluwarsa, melakukan stock opname, mencatat kerusakan barang, serta mengatur pengiriman konsinyasi (titipan/barter) ke desa mitra.',
                 'data_dikelola' => [
                     'Posisi Stok Fisik Real, Batch & Tanggal Kedaluwarsa',
-                    'Penerimaan Barang (GRN) & Pencocokan Surplus-Defisit',
+                    'Penerimaan Barang (GRN) & Persetujuan Antar-Desa',
                     'Stock Opname, Pencatatan Barang Rusak & Kartu Stok',
                     'Pengiriman, Retur & Rekonsiliasi Konsinyasi Antar-Desa',
                 ],
@@ -157,8 +157,8 @@ class DemoPeranService
                 'alur_kerja' => [
                     [
                         'langkah' => 1,
-                        'judul' => 'Pencocokan Surplus-Defisit & Penerimaan',
-                        'deskripsi' => 'Tindak lanjuti hasil neraca komoditas dan catat Penerimaan Barang masuk ke gudang.',
+                        'judul' => 'Persetujuan Antar-Desa & Penerimaan',
+                        'deskripsi' => 'Tinjau pengajuan Perencanaan Pengadaan dari desa mitra dan catat Penerimaan Barang ke gudang.',
                         'route' => 'gudang.pencocokan-surplus-defisit.index',
                         'route_sekunder' => 'gudang.penerimaan.index',
                         'label_sekunder' => 'Penerimaan Barang',
@@ -621,11 +621,11 @@ class DemoPeranService
                     ],
                     [
                         'step' => '6B',
-                        'judul' => 'Pencocokan Surplus-Defisit & Konsinyasi Antar-Desa',
+                        'judul' => 'Persetujuan Antar-Desa & Konsinyasi',
                         'deskripsi' => 'Cocokkan desa mitra defisit lalu kirim barang konsinyasi (KTK) atau kelola setoran titip jual.',
                         'route' => 'konsinyasi.pengiriman.index',
                         'route_sekunder' => 'gudang.pencocokan-surplus-defisit.index',
-                        'label_sekunder' => 'Pencocokan Surplus-Defisit',
+                        'label_sekunder' => 'Persetujuan Antar-Desa',
                         'peran_akses' => 'admin_gudang',
                     ],
                 ],

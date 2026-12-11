@@ -90,6 +90,97 @@ class PerDesaKalkulasiTest extends TestCase
             ->assertDontSee('<details open', false);
     }
 
+    public function test_data_dasar_menyimpan_produksi_hanya_dengan_satuan_baku_komoditas(): void
+    {
+        $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $idWilayah = DB::table('entitas')->where('id_entitas', $user->id_entitas)->value('id_wilayah');
+        $komoditas = Komoditas::create([
+            'nama' => 'Komoditas Satuan Baku Uji',
+            'kategori' => 'pertanian',
+            'satuan_standar' => 'KG',
+            'is_active' => true,
+        ]);
+        $payload = [
+            'tahun' => 2026,
+            'bulan' => 3,
+            'id_komoditas' => $komoditas->id,
+            'jumlah_produksi' => 12,
+        ];
+
+        $this->actingAs($user)
+            ->from(route('perencanaan.potensi-produksi.index'))
+            ->post(route('perencanaan.potensi-produksi.store'), $payload + ['satuan' => 'TON'])
+            ->assertSessionHasErrors('satuan');
+
+        $this->actingAs($user)
+            ->post(route('perencanaan.potensi-produksi.store'), $payload + ['satuan' => 'kg'])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('ketersediaan_komoditas', [
+            'id_wilayah' => $idWilayah,
+            'id_komoditas' => $komoditas->id,
+            'tahun' => 2026,
+            'bulan' => 3,
+            'jumlah_produksi' => 12,
+            'satuan' => 'KG',
+        ]);
+    }
+
+    public function test_data_dasar_mewajibkan_satuan_baku_saat_membuat_komoditas(): void
+    {
+        $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $payload = [
+            'nama' => 'Komoditas Baru dengan Satuan Uji',
+            'kategori' => 'pertanian',
+        ];
+
+        $this->actingAs($user)
+            ->postJson(route('perencanaan.potensi-produksi.komoditas.store'), $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('satuan_standar');
+
+        $this->actingAs($user)
+            ->postJson(route('perencanaan.potensi-produksi.komoditas.store'), $payload + ['satuan_standar' => 'KG'])
+            ->assertCreated()
+            ->assertJsonPath('satuan_standar', 'KG');
+
+        $this->assertDatabaseHas('komoditas', [
+            'nama' => 'Komoditas Baru dengan Satuan Uji',
+            'satuan_standar' => 'KG',
+        ]);
+    }
+
+    public function test_data_dasar_menolak_penetapan_satuan_baku_jika_catatan_lama_belum_seragam(): void
+    {
+        $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+        $idWilayah = DB::table('entitas')->where('id_entitas', $user->id_entitas)->value('id_wilayah');
+        $komoditas = Komoditas::create([
+            'nama' => 'Komoditas Legacy Satuan Uji',
+            'kategori' => 'pertanian',
+            'is_active' => true,
+        ]);
+
+        foreach (['KG', 'TON'] as $index => $satuan) {
+            KetersediaanKomoditas::create([
+                'id_wilayah' => $idWilayah,
+                'id_komoditas' => $komoditas->id,
+                'tahun' => 2026,
+                'bulan' => $index + 1,
+                'jumlah_produksi' => 10,
+                'satuan' => $satuan,
+            ]);
+        }
+
+        $this->actingAs($user)
+            ->putJson(route('perencanaan.potensi-produksi.komoditas.satuan.update', $komoditas->id), [
+                'satuan_standar' => 'KG',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('satuan_standar');
+
+        $this->assertNull($komoditas->fresh()->satuan_standar);
+    }
+
     public function test_kalkulasi_menolak_komoditas_di_luar_master_desa(): void
     {
         $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();

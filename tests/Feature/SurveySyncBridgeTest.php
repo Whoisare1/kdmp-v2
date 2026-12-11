@@ -299,9 +299,9 @@ class SurveySyncBridgeTest extends TestCase
      */
     public function test_sesi_2_kalender_panen_multi_bulan_menghasilkan_baris_per_bulan(): void
     {
-        $komoditas = Komoditas::firstOrCreate(
+        $komoditas = Komoditas::updateOrCreate(
             ['nama' => 'Padi Ciherang Test'],
-            ['kategori' => 'pangan_pokok', 'is_active' => true]
+            ['kategori' => 'pangan_pokok', 'satuan_standar' => 'KG', 'is_active' => true]
         );
 
         $sesi = SesiSurvei::create([
@@ -367,6 +367,49 @@ class SurveySyncBridgeTest extends TestCase
             ->first();
 
         $this->assertNull($panenBulan5);
+    }
+
+    public function test_sesi_2_menolak_satuan_panen_yang_berbeda_dari_satuan_baku(): void
+    {
+        $komoditas = Komoditas::updateOrCreate(
+            ['nama' => 'Komoditas Uji Satuan Sync'],
+            ['kategori' => 'pangan_pokok', 'satuan_standar' => 'KG', 'is_active' => true]
+        );
+        $sesi = SesiSurvei::create([
+            'id_petugas' => $this->petugasTest->id,
+            'id_wilayah' => $this->wilayahTest->id,
+            'tahun' => 2026,
+            'tanggal_survei' => '2026-08-10',
+            'status' => 'disetujui',
+        ]);
+        $pertanyaan = Pertanyaan::firstOrCreate(
+            ['id_modul' => $this->modulProd->id, 'kode_pertanyaan' => 'PANEN_SATUAN_UJI'],
+            ['teks_pertanyaan' => 'Satuan panen', 'tipe_jawaban' => 'json']
+        );
+        Jawaban::create([
+            'id_sesi' => $sesi->id,
+            'id_modul' => $this->modulProd->id,
+            'id_pertanyaan' => $pertanyaan->id,
+            'nilai_json' => [
+                'id_komoditas' => $komoditas->id,
+                'satuan' => 'TON',
+                'jadwal_panen' => [
+                    ['bulan' => 3, 'panen' => true, 'jumlah_produksi' => 12],
+                ],
+            ],
+            'sumber' => 'manual',
+        ]);
+
+        $result = app(SurveySyncService::class)->syncSesi($sesi);
+
+        $this->assertSame(0, $result['ketersediaan_updated']);
+        $this->assertNotEmpty($result['data_gaps']);
+        $this->assertDatabaseMissing('ketersediaan_komoditas', [
+            'id_wilayah' => $this->wilayahTest->id,
+            'id_komoditas' => $komoditas->id,
+            'tahun' => 2026,
+            'bulan' => 3,
+        ]);
     }
 
     /**

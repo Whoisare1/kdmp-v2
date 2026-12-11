@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Pengguna;
+use App\Models\Perencanaan\DemografiDesa;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KomoditasKalkulasiDesa;
 use App\Models\Perencanaan\KebutuhanKomoditas;
+use App\Models\Perencanaan\KetersediaanKomoditas;
+use App\Models\Perencanaan\StandarKebutuhanKomoditas;
 use App\Models\Master\Komoditas;
 use App\Services\Perencanaan\KalkulasiKebutuhanService;
 use Illuminate\Support\Facades\DB;
@@ -15,65 +18,220 @@ class M2KalkulasiTest extends TestCase
 {
     public function test_service_kalkulasi_kebutuhan_menghitung_dengan_benar(): void
     {
-        $idWilayah = $this->idWilayahManajer();
-        $service = app(KalkulasiKebutuhanService::class);
-        $result = $service->hitungKebutuhan($idWilayah, 2026, 3);
+        DB::beginTransaction();
 
-        $this->assertEquals($idWilayah, $result['id_wilayah']);
-        $this->assertEquals(2026, $result['tahun']);
-        $this->assertEquals(3, $result['bulan']);
-        $this->assertEquals(31, $result['jumlah_hari']);
-        $this->assertGreaterThan(0, $result['total_baris_kebutuhan']);
-        $this->assertGreaterThan(0, $result['total_hasil_kalkulasi']);
+        try {
+            $idWilayah = $this->idWilayahManajer();
+            $beras = Komoditas::where('nama', 'Beras')->firstOrFail();
+            $gula = Komoditas::where('nama', 'Gula Pasir')->firstOrFail();
+            $this->buatDataDasarDummy($idWilayah, $beras->id);
+            $this->buatDataDasarDummy($idWilayah, $gula->id);
+            KetersediaanKomoditas::updateOrCreate(
+                [
+                    'id_wilayah' => $idWilayah,
+                    'id_komoditas' => $beras->id,
+                    'tahun' => 2026,
+                    'bulan' => 3,
+                ],
+                ['jumlah_produksi' => 18000, 'satuan' => 'KG']
+            );
 
-        // Cek bahwa kebutuhan_komoditas terisi
-        $countKebutuhan = KebutuhanKomoditas::where('id_wilayah', $idWilayah)
-            ->where('tahun', 2026)
-            ->where('bulan', 3)
-            ->count();
-        $this->assertGreaterThan(0, $countKebutuhan);
+            $result = app(KalkulasiKebutuhanService::class)->hitungKebutuhan(
+                $idWilayah,
+                2026,
+                3,
+                [$beras->id, $gula->id]
+            );
 
-        // Cek bahwa hasil_kalkulasi terisi dengan status surplus/defisit
-        $hasilBeras = HasilKalkulasi::where('id_wilayah', $idWilayah)
-            ->where('tahun', 2026)
-            ->where('bulan', 3)
-            ->whereHas('komoditas', fn ($q) => $q->where('nama', 'Beras'))
-            ->first();
+            $this->assertEquals($idWilayah, $result['id_wilayah']);
+            $this->assertEquals(2026, $result['tahun']);
+            $this->assertEquals(3, $result['bulan']);
+            $this->assertEquals(31, $result['jumlah_hari']);
+            $this->assertGreaterThan(0, $result['total_baris_kebutuhan']);
+            $this->assertEquals(2, $result['total_hasil_kalkulasi']);
 
-        $this->assertNotNull($hasilBeras);
-        $this->assertEquals('surplus', $hasilBeras->status_surplus_defisit);
-        $this->assertGreaterThan(0, (float) $hasilBeras->total_kebutuhan);
-        $this->assertEquals(18000.0, (float) $hasilBeras->total_ketersediaan);
+            $countKebutuhan = KebutuhanKomoditas::where('id_wilayah', $idWilayah)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->count();
+            $this->assertGreaterThan(0, $countKebutuhan);
 
-        // Cek Gula Pasir defisit
-        $hasilGula = HasilKalkulasi::where('id_wilayah', $idWilayah)
-            ->where('tahun', 2026)
-            ->where('bulan', 3)
-            ->whereHas('komoditas', fn ($q) => $q->where('nama', 'Gula Pasir'))
-            ->first();
+            $hasilBeras = HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $beras->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->latest('versi')
+                ->firstOrFail();
 
-        $this->assertNotNull($hasilGula);
-        $this->assertEquals('defisit', $hasilGula->status_surplus_defisit);
-        $this->assertEquals(0.0, (float) $hasilGula->total_ketersediaan);
+            $this->assertEquals('surplus', $hasilBeras->status_surplus_defisit);
+            $this->assertEquals('disetujui', $hasilBeras->status);
+            $this->assertGreaterThan(0, (float) $hasilBeras->total_kebutuhan);
+            $this->assertEquals(18000.0, (float) $hasilBeras->total_ketersediaan);
+
+            $hasilGula = HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $gula->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->latest('versi')
+                ->firstOrFail();
+
+            $this->assertEquals('defisit', $hasilGula->status_surplus_defisit);
+            $this->assertEquals('disetujui', $hasilGula->status);
+            $this->assertEquals(0.0, (float) $hasilGula->total_ketersediaan);
+        } finally {
+            DB::rollBack();
+        }
     }
 
-    public function test_kalkulasi_bersifat_idempotent_tidak_duplikasi(): void
+    public function test_kalkulasi_menyimpan_versi_disetujui_baru_saat_dihitung_ulang(): void
     {
-        $idWilayah = $this->idWilayahManajer();
-        $service = app(KalkulasiKebutuhanService::class);
+        DB::beginTransaction();
 
-        // Jalankan kalkulasi pertama
-        $service->hitungKebutuhan($idWilayah, 2026, 3);
-        $count1 = KebutuhanKomoditas::where('id_wilayah', $idWilayah)->where('tahun', 2026)->where('bulan', 3)->count();
-        $countHasil1 = HasilKalkulasi::where('id_wilayah', $idWilayah)->where('tahun', 2026)->where('bulan', 3)->count();
+        try {
+            $idWilayah = $this->idWilayahManajer();
+            $beras = Komoditas::where('nama', 'Beras')->firstOrFail();
+            $this->buatDataDasarDummy($idWilayah, $beras->id);
+            $service = app(KalkulasiKebutuhanService::class);
 
-        // Jalankan kalkulasi kedua dengan parameter sama
-        $service->hitungKebutuhan($idWilayah, 2026, 3);
-        $count2 = KebutuhanKomoditas::where('id_wilayah', $idWilayah)->where('tahun', 2026)->where('bulan', 3)->count();
-        $countHasil2 = HasilKalkulasi::where('id_wilayah', $idWilayah)->where('tahun', 2026)->where('bulan', 3)->count();
+            $service->hitungKebutuhan($idWilayah, 2026, 3, $beras->id);
+            $countHasilPertama = HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $beras->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->count();
+            $hasilPertama = HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $beras->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->latest('versi')
+                ->firstOrFail();
 
-        $this->assertEquals($count1, $count2);
-        $this->assertEquals($countHasil1, $countHasil2);
+            $service->hitungKebutuhan($idWilayah, 2026, 3, $beras->id);
+            $hasilTerbaru = HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $beras->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->latest('versi')
+                ->firstOrFail();
+
+            $this->assertSame($countHasilPertama + 1, HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $beras->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 3)
+                ->count());
+            $this->assertSame('disetujui', $hasilTerbaru->status);
+            $this->assertSame((int) $hasilPertama->versi + 1, (int) $hasilTerbaru->versi);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_dashboard_hanya_menggunakan_versi_hasil_terbaru(): void
+    {
+        DB::beginTransaction();
+
+        try {
+            $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+            $idWilayah = $this->idWilayahManajer();
+            $beras = Komoditas::where('nama', 'Beras')->firstOrFail();
+
+            HasilKalkulasi::create([
+                'id_wilayah' => $idWilayah,
+                'id_komoditas' => $beras->id,
+                'tahun' => 2097,
+                'bulan' => 1,
+                'total_kebutuhan' => 10,
+                'total_ketersediaan' => 20,
+                'selisih' => 10,
+                'status_surplus_defisit' => 'surplus',
+                'versi' => 1,
+                'status' => 'disetujui',
+            ]);
+            $hasilTerbaru = HasilKalkulasi::create([
+                'id_wilayah' => $idWilayah,
+                'id_komoditas' => $beras->id,
+                'tahun' => 2097,
+                'bulan' => 1,
+                'total_kebutuhan' => 15,
+                'total_ketersediaan' => 25,
+                'selisih' => 10,
+                'status_surplus_defisit' => 'surplus',
+                'versi' => 2,
+                'status' => 'disetujui',
+            ]);
+
+            $response = $this->actingAs($user)->get(route('perencanaan.dashboard', [
+                'tahun' => 2097,
+                'bulan' => 1,
+            ]));
+
+            $response->assertOk()->assertViewHas('daftarHasil', function ($hasil) use ($hasilTerbaru): bool {
+                return $hasil->count() === 1
+                    && (int) $hasil->first()->id_hasil === (int) $hasilTerbaru->id_hasil;
+            });
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_kalkulasi_menjumlahkan_produksi_periode_dan_report_menampilkan_hasil_disetujui(): void
+    {
+        DB::beginTransaction();
+
+        try {
+            $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+            $idWilayah = $this->idWilayahManajer();
+            $beras = Komoditas::where('nama', 'Beras')->firstOrFail();
+
+            $this->buatDataDasarDummy($idWilayah, $beras->id);
+
+            foreach (range(1, 6) as $bulan) {
+                KetersediaanKomoditas::updateOrCreate(
+                    [
+                        'id_wilayah' => $idWilayah,
+                        'id_komoditas' => $beras->id,
+                        'tahun' => 2026,
+                        'bulan' => $bulan,
+                    ],
+                    [
+                        'jumlah_produksi' => 100,
+                        'satuan' => 'KG',
+                    ]
+                );
+            }
+
+            KomoditasKalkulasiDesa::firstOrCreate(
+                ['id_wilayah' => $idWilayah, 'id_komoditas' => $beras->id],
+                ['created_at' => now()]
+            );
+            $response = $this->actingAs($user)->post(route('perencanaan.kebutuhan-komoditas.kalkulasi'), [
+                'tahun' => 2026,
+                'periode' => 'ganjil',
+                'id_komoditas' => $beras->id,
+            ]);
+            $response->assertSessionHas('status');
+
+            $hasil = HasilKalkulasi::where('id_wilayah', $idWilayah)
+                ->where('id_komoditas', $beras->id)
+                ->where('tahun', 2026)
+                ->where('bulan', 1)
+                ->latest('versi')
+                ->firstOrFail();
+
+            $this->assertEquals(600.0, (float) $hasil->total_ketersediaan);
+            $this->assertEquals('disetujui', $hasil->status);
+
+            $response = $this->actingAs($user)->get(route('perencanaan.laporan.index', [
+                'tahun' => 2026,
+                'periode' => 'ganjil',
+            ]));
+
+            $response->assertOk()
+                ->assertSee('Beras')
+                ->assertSee('600,00');
+        } finally {
+            DB::rollBack();
+        }
     }
 
     public function test_halaman_kebutuhan_komoditas_dapat_diakses_oleh_manajer(): void
@@ -113,32 +271,34 @@ class M2KalkulasiTest extends TestCase
     {
         $user = Pengguna::where('email', 'manajer@kdmp-a.test')->first();
         $idWilayah = $this->idWilayahManajer();
+        $beras = Komoditas::where('nama', 'Beras')->firstOrFail();
 
         DB::beginTransaction();
         try {
-            foreach (Komoditas::where('is_active', true)->get() as $komoditas) {
-                KomoditasKalkulasiDesa::firstOrCreate(
-                    ['id_wilayah' => $idWilayah, 'id_komoditas' => $komoditas->id],
-                    ['created_at' => now()]
-                );
-            }
+            $this->buatDataDasarDummy($idWilayah, $beras->id);
+            KomoditasKalkulasiDesa::firstOrCreate(
+                ['id_wilayah' => $idWilayah, 'id_komoditas' => $beras->id],
+                ['created_at' => now()]
+            );
 
             $response = $this->actingAs($user)->post(route('perencanaan.kebutuhan-komoditas.kalkulasi'), [
                 'tahun' => 2026,
-                'bulan' => 4, // April 30 hari
+                'bulan' => 4, // April masuk periode Januari-Juni
+                'id_komoditas' => $beras->id,
             ]);
 
             $response->assertRedirect(route('perencanaan.neraca-komoditas.index', [
                 'tahun' => 2026,
                 'periode' => 'ganjil',
+                'id_komoditas' => $beras->id,
             ]));
             $response->assertSessionHas('status');
 
-            $countKebutuhanBulan4 = KebutuhanKomoditas::where('id_wilayah', $idWilayah)
+            $countKebutuhanBulanAwalPeriode = KebutuhanKomoditas::where('id_wilayah', $idWilayah)
                 ->where('tahun', 2026)
-                ->where('bulan', 4)
+                ->where('bulan', 1)
                 ->count();
-            $this->assertGreaterThan(0, $countKebutuhanBulan4);
+            $this->assertGreaterThan(0, $countKebutuhanBulanAwalPeriode);
         } finally {
             DB::rollBack();
         }
@@ -273,10 +433,80 @@ class M2KalkulasiTest extends TestCase
         $response->assertSee($hasilNeraca->komoditas->nama ?? 'Komoditas');
     }
 
+    public function test_detail_neraca_mendeteksi_catatan_panen_di_bulan_lain_dalam_periode(): void
+    {
+        DB::beginTransaction();
+
+        try {
+            $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
+            $idWilayah = $this->idWilayahManajer();
+            $beras = Komoditas::where('nama', 'Beras')->firstOrFail();
+            $hasil = HasilKalkulasi::create([
+                'id_wilayah' => $idWilayah,
+                'id_komoditas' => $beras->id,
+                'tahun' => 2099,
+                'bulan' => 1,
+                'total_kebutuhan' => 100,
+                'total_ketersediaan' => 50,
+                'selisih' => -50,
+                'status_surplus_defisit' => 'defisit',
+                'versi' => 1,
+                'status' => 'disetujui',
+            ]);
+            KetersediaanKomoditas::create([
+                'id_wilayah' => $idWilayah,
+                'id_komoditas' => $beras->id,
+                'tahun' => 2099,
+                'bulan' => 3,
+                'jumlah_produksi' => 50,
+                'satuan' => 'KG',
+            ]);
+
+            $response = $this->actingAs($user)->get(route('perencanaan.neraca-komoditas.show', [
+                'neraca_komodita' => $hasil->id_hasil,
+            ]));
+
+            $response->assertOk()
+                ->assertSee('Tercatat pada kalender panen desa pada periode ini');
+        } finally {
+            DB::rollBack();
+        }
+    }
+
     private function idWilayahManajer(): int
     {
         $user = Pengguna::where('email', 'manajer@kdmp-a.test')->firstOrFail();
 
         return (int) DB::table('entitas')->where('id_entitas', $user->id_entitas)->value('id_wilayah');
+    }
+
+    private function buatDataDasarDummy(int $idWilayah, int $idKomoditas): void
+    {
+        foreach (['balita', 'anak', 'remaja', 'dewasa', 'lansia'] as $kelompokUmur) {
+            DemografiDesa::updateOrCreate(
+                [
+                    'id_wilayah' => $idWilayah,
+                    'tahun' => 2026,
+                    'kelompok_umur' => $kelompokUmur,
+                ],
+                ['jumlah_penduduk' => 1000]
+            );
+
+            StandarKebutuhanKomoditas::updateOrCreate(
+                [
+                    'id_komoditas' => $idKomoditas,
+                    'kelompok_umur' => $kelompokUmur,
+                    'berlaku_mulai' => '2026-01-01',
+                ],
+                [
+                    'sektor' => 'pangan',
+                    'per_kapita_harian' => 0.01,
+                    'satuan' => 'KG',
+                    'satuan_periode' => 'harian',
+                    'sumber' => 'Data dummy tes kalkulasi',
+                    'berlaku_sampai' => null,
+                ]
+            );
+        }
     }
 }

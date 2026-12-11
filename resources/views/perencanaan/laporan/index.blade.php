@@ -5,7 +5,7 @@
         <div>
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan</p>
             <h1 class="mt-1 font-display text-2xl font-semibold text-ink-900">Report Surplus &amp; Defisit</h1>
-            <p class="mt-1 text-sm text-ink-600">Hasil kalkulasi terbaru yang sudah disetujui untuk desa dan periode yang dipilih.</p>
+            <p class="mt-1 text-sm text-ink-600">Hasil kalkulasi terbaru yang dipublikasikan untuk desa dan periode yang dipilih.</p>
         </div>
 
         {{-- Filter --}}

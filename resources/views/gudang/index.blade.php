@@ -100,8 +100,8 @@
 
         <a href="{{ route('gudang.pencocokan-surplus-defisit.index') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-sawah-400 hover:bg-sawah-50">
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan</p>
-            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Pencocokan Surplus-Defisit</h3>
-            <p class="mt-2 text-sm text-ink-700">Cocokkan kebutuhan antar desa berdasarkan kalkulasi surplus dan defisit.</p>
+            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Persetujuan Antar-Desa</h3>
+            <p class="mt-2 text-sm text-ink-700">Tinjau dan beri keputusan atas pengajuan Perencanaan Pengadaan dari desa mitra.</p>
         </a>
     </div>
 </x-layouts.app>

@@ -76,7 +76,7 @@
                     <span class="text-xs font-normal text-ink-600">{{ $satuan }}</span>
                 </p>
                 <p class="mt-1 text-[11px] text-ink-600">
-                    {{ $ketersediaan ? 'Tercatat pada kalender panen desa' : 'Tidak ada catatan panen lokal pada bulan ini' }}
+                    {{ $ketersediaan ? 'Tercatat pada kalender panen desa pada periode ini' : 'Tidak ada catatan panen lokal pada periode ini' }}
                 </p>
             </div>
 
@@ -188,7 +188,7 @@
                     <div>
                         <h4 class="font-semibold text-sawah-700 text-sm">Status Surplus Terdeteksi: Potensi Pasokan Mitra Desa</h4>
                         <p class="mt-0.5 text-xs text-ink-700">
-                            Komoditas ini memiliki kelebihan pasokan sebesar <strong>+{{ number_format((float) $hasil->selisih, 2, ',', '.') }} {{ $satuan }}</strong>. Ajukan ke gudang untuk dibuatkan draft penerimaan. Stok baru bertambah setelah petugas memverifikasi dan memposting penerimaan.
+                            Komoditas ini memiliki kelebihan pasokan sebesar <strong>+{{ number_format((float) $hasil->selisih, 2, ',', '.') }} {{ $satuan }}</strong>.                             Ajukan ke Gudang untuk diverifikasi. Stok baru bertambah setelah petugas memverifikasi dan memposting penerimaan.
                         </p>
                     </div>
                     <form method="POST" action="{{ route('perencanaan.neraca-komoditas.ajukan-ke-gudang', ['hasil' => $hasil->id_hasil]) }}">

@@ -22,9 +22,9 @@ class DemoPeranDanEtalasePublikTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Katalog Komoditas')
-            ->assertSee('Direktori Entitas Koperasi Desa Terdaftar')
-            ->assertSee('Data Publik (Bisa Dilihat Semua Entitas)')
-            ->assertSee('Data Internal Terproteksi');
+            ->assertSee('Koperasi Desa Terhubung')
+            ->assertSee('Status Ketersediaan & Kebutuhan Pangan Desa')
+            ->assertSee('Rincian negosiasi harga dan dokumen transaksi dilindungi secara aman');
     }
 
     public function test_switch_peran_demo_otomatis_login_dan_sinkron_dasbor(): void

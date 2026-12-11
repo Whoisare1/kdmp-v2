@@ -18,6 +18,7 @@ use App\Http\Controllers\Gudang\KartuStokController;
 use App\Http\Controllers\Gudang\KerusakanBarangController;
 use App\Http\Controllers\Gudang\OpnameController;
 use App\Http\Controllers\Gudang\PermintaanAntarEntitasController;
+use App\Http\Controllers\Gudang\PermintaanPengadaanController as GudangPermintaanPengadaanController;
 use App\Http\Controllers\Gudang\PenerimaanBarangController;
 use App\Http\Controllers\Gudang\StokController;
 use App\Http\Controllers\Keuangan\HutangController;
@@ -122,11 +123,13 @@ Route::middleware('auth')->group(function () {
     // ===== M2/M3 â€” Kalkulasi Kebutuhan & Perencanaan =====
     Route::prefix('perencanaan')->name('perencanaan.')->middleware('peran:manajer')->group(function () {
         Route::get('dashboard', [DashboardM2Controller::class, 'index'])->name('dashboard');
-        Route::resource('demografi', DemografiController::class);
-        Route::resource('potensi-produksi', PotensiProduksiController::class);
+        Route::resource('demografi', DemografiController::class)->only(['index', 'store', 'update']);
+        Route::resource('potensi-produksi', PotensiProduksiController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::post('potensi-produksi/komoditas', [PotensiProduksiController::class, 'storeKomoditas'])
             ->name('potensi-produksi.komoditas.store');
-        Route::resource('standar-kebutuhan', StandarKebutuhanController::class);
+        Route::put('potensi-produksi/komoditas/{id}/satuan', [PotensiProduksiController::class, 'updateSatuanKomoditas'])
+            ->name('potensi-produksi.komoditas.satuan.update');
+        Route::resource('standar-kebutuhan', StandarKebutuhanController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::post('kebutuhan-komoditas/master', [KebutuhanKomoditasController::class, 'simpanMaster'])
             ->name('kebutuhan-komoditas.master');
         Route::post('kebutuhan-komoditas/kalkulasi', [KebutuhanKomoditasController::class, 'kalkulasi'])
@@ -138,22 +141,22 @@ Route::middleware('auth')->group(function () {
         Route::post('neraca-komoditas/{hasil}/ajukan-ke-gudang', [NeracaKomoditasController::class, 'ajukanKeGudang'])
             ->name('neraca-komoditas.ajukan-ke-gudang');
         Route::get('laporan', [LaporanM2Controller::class, 'index'])->name('laporan.index');
-        Route::resource('perbandingan-harga', PerbandinganHargaController::class);
+        Route::resource('perbandingan-harga', PerbandinganHargaController::class)->only(['index']);
         Route::get('rekomendasi-pengadaan', [PermintaanPengadaanController::class, 'index'])
             ->name('rekomendasi-pengadaan.index');
+        Route::post('permintaan-pengadaan/{id}/ajukan', [PermintaanPengadaanController::class, 'ajukan'])
+            ->whereNumber('id')->name('permintaan-pengadaan.ajukan');
+        Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])
+            ->name('permintaan-antar-entitas.store');
         Route::get('permintaan-pengadaan/from-hasil/{hasil}', [PermintaanPengadaanController::class, 'fromHasil'])
             ->name('permintaan-pengadaan.from-hasil');
         Route::post('rekomendasi-pengadaan', [RekomendasiPengadaanDesaController::class, 'store'])
             ->name('rekomendasi-pengadaan.store');
         Route::post('rekomendasi-pengadaan/{id}/setujui', [RekomendasiPengadaanDesaController::class, 'setujui'])
             ->name('rekomendasi-pengadaan.setujui');
-        Route::post('permintaan-pengadaan/{id}/setujui', [PermintaanPengadaanController::class, 'setujui'])
-            ->name('permintaan-pengadaan.setujui');
-        Route::post('permintaan-pengadaan/{id}/tolak', [PermintaanPengadaanController::class, 'tolak'])
-            ->name('permintaan-pengadaan.tolak');
         Route::post('permintaan-pengadaan/{id}/draft', [PermintaanPengadaanController::class, 'kembalikanKeDraft'])
             ->name('permintaan-pengadaan.draft');
-        Route::resource('permintaan-pengadaan', PermintaanPengadaanController::class);
+        Route::resource('permintaan-pengadaan', PermintaanPengadaanController::class)->only(['index', 'create', 'store', 'show']);
     });
 
     // ===== M4 â€” Gudang =====
@@ -167,8 +170,12 @@ Route::middleware('auth')->group(function () {
             ->name('rekomendasi-pengadaan.tolak');
         Route::get('pencocokan-surplus-defisit', [PencocokanSurplusDefisitController::class, 'index'])
             ->name('pencocokan-surplus-defisit.index');
-        Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])
-            ->name('permintaan-antar-entitas.store');
+        Route::get('permintaan-pengadaan', [GudangPermintaanPengadaanController::class, 'index'])
+            ->name('permintaan-pengadaan.index');
+        Route::get('permintaan-pengadaan/{id}', [GudangPermintaanPengadaanController::class, 'show'])
+            ->whereNumber('id')->name('permintaan-pengadaan.show');
+        Route::patch('permintaan-pengadaan/{id}/status', [GudangPermintaanPengadaanController::class, 'updateStatus'])
+            ->whereNumber('id')->name('permintaan-pengadaan.update-status');
         Route::patch('permintaan-antar-entitas/{id}/status', [PermintaanAntarEntitasController::class, 'respond'])
             ->whereNumber('id')->name('permintaan-antar-entitas.respond');
         Route::patch('permintaan-antar-entitas/{id}/lempar', [PermintaanAntarEntitasController::class, 'dispatch'])

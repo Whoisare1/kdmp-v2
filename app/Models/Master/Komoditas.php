@@ -10,7 +10,7 @@ class Komoditas extends Model
 {
     protected $table = 'komoditas';
 
-    protected $fillable = ['id_entitas', 'kategori', 'nama', 'alias_json', 'is_active'];
+    protected $fillable = ['id_entitas', 'kategori', 'nama', 'alias_json', 'satuan_standar', 'is_active'];
 
     protected function casts(): array
     {

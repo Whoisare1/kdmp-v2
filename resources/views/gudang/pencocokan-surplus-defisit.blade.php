@@ -1,11 +1,11 @@
-<x-layouts.app title="Permintaan Antar-Desa" eyebrow="Manajemen Gudang">
+<x-layouts.app title="Persetujuan Antar-Desa" eyebrow="Manajemen Gudang">
     <div class="space-y-6">
         <div>
             <p class="text-sm font-medium text-padi-700">Persetujuan dan tindak lanjut</p>
-            <h1 class="mt-1 text-2xl font-semibold text-ink-900">Permintaan Antar-Desa</h1>
+            <h1 class="mt-1 text-2xl font-semibold text-ink-900">Persetujuan Antar-Desa</h1>
             <p class="mt-2 max-w-3xl text-sm text-ink-600">
-                Gudang mengelola persetujuan permintaan masuk dan keluar. Setelah kedua entitas menyetujui,
-                rekomendasi dapat dilempar ke daftar Penjualan atau Pembelian. Transaksi tetap dibuat oleh modul terkait.
+                Gudang di masing-masing desa memberi keputusan sendiri atas pengajuan Perencanaan Pengadaan.
+                Setelah kedua Gudang menyetujui, rekomendasi dapat diteruskan ke Penjualan atau Pembelian; stok fisik belum berubah.
             </p>
         </div>
 
@@ -19,6 +19,22 @@
                 {{ $errors->first() }}
             </div>
         @endif
+
+        <form method="GET" action="{{ route('gudang.pencocokan-surplus-defisit.index') }}" class="flex flex-wrap items-end gap-2">
+            <label for="status-permintaan" class="grid gap-1 text-xs font-medium text-ink-700">
+                Status permintaan
+                <select id="status-permintaan" name="status_permintaan" class="min-w-48 rounded-sm border border-paper-300 bg-white px-2 py-2 text-sm">
+                    <option value="">Semua status</option>
+                    @foreach (['terkirim' => 'Terkirim', 'disetujui' => 'Disetujui', 'ditolak' => 'Ditolak', 'dilempar' => 'Dilempar', 'kadaluarsa' => 'Kedaluwarsa'] as $status => $label)
+                        <option value="{{ $status }}" @selected($statusPermintaan === $status)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <button type="submit" class="rounded-sm bg-ink-800 px-3 py-2 text-sm font-semibold text-white hover:bg-ink-900">Terapkan</button>
+            @if ($statusPermintaan)
+                <a href="{{ route('gudang.pencocokan-surplus-defisit.index') }}" class="px-2 py-2 text-sm font-semibold text-ink-700 underline">Hapus filter</a>
+            @endif
+        </form>
 
         <section class="rounded-sm border border-paper-300 bg-white p-4 shadow-xs">
             <div class="flex items-center justify-between border-b border-paper-200 pb-3">
@@ -34,7 +50,9 @@
             </div>
 
             @if ($permintaanMasuk->isEmpty())
-                <p class="py-6 text-center text-sm text-ink-500">Belum ada permintaan masuk dari desa mitra.</p>
+                <p class="py-6 text-center text-sm text-ink-500">
+                    {{ $statusPermintaan ? 'Tidak ada permintaan dengan status '.ucfirst($statusPermintaan).'.' : 'Belum ada permintaan masuk dari desa mitra.' }}
+                </p>
             @else
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full min-w-[48rem] text-left text-sm">
@@ -51,10 +69,15 @@
                         <tbody class="divide-y divide-paper-100">
                             @foreach ($permintaanMasuk as $masuk)
                                 @php
-                                    $persetujuanLengkap = $masuk->tgl_persetujuan_pengaju !== null
-                                        && $masuk->tgl_persetujuan_penerima !== null;
-                                    $siapDilempar = $persetujuanLengkap
-                                        && in_array($masuk->status, ['terkirim', 'disetujui'], true);
+                                    $persetujuanPengajuValid = $masuk->tgl_persetujuan_pengaju !== null
+                                        && (int) $entitasPenyetujuGudang->get($masuk->id_persetujuan_pengaju, 0) === (int) $masuk->id_entitas_pengaju;
+                                    $persetujuanPenerimaValid = $masuk->tgl_persetujuan_penerima !== null
+                                        && (int) $entitasPenyetujuGudang->get($masuk->id_persetujuan_penerima, 0) === (int) $masuk->id_entitas_penerima;
+                                    $persetujuanLengkap = $persetujuanPengajuValid && $persetujuanPenerimaValid;
+                                    $persetujuanGudangAnda = (int) $masuk->id_entitas_pengaju === $entitasId
+                                        ? $persetujuanPengajuValid
+                                        : $persetujuanPenerimaValid;
+                                    $siapDilempar = $persetujuanLengkap && $masuk->status === 'disetujui';
                                 @endphp
                                 <tr>
                                     <td class="px-3 py-2.5 text-xs text-ink-600">{{ $masuk->created_at?->format('d/m/Y H:i') ?? '—' }}</td>
@@ -82,19 +105,23 @@
                                         @elseif ($masuk->status === 'kadaluarsa')
                                             <span class="text-xs font-semibold text-ink-500">Kedaluwarsa</span>
                                         @elseif ($siapDilempar)
-                                            <span class="text-xs font-semibold text-emerald-700">Disetujui kedua entitas</span>
+                                            <span class="text-xs font-semibold text-emerald-700">Disetujui Gudang kedua desa</span>
+                                        @elseif ($masuk->status === 'disetujui' && $persetujuanGudangAnda)
+                                            <span class="text-xs font-semibold text-amber-700">Gudang Anda menyetujui; Gudang desa mitra perlu mengonfirmasi ulang</span>
                                         @elseif ($masuk->status === 'disetujui')
-                                            <span class="text-xs font-semibold text-amber-700">Persetujuan lama belum tercatat lengkap</span>
+                                            <span class="text-xs font-semibold text-amber-700">Persetujuan lama perlu dikonfirmasi ulang oleh Gudang Anda</span>
+                                        @elseif ($masuk->status === 'terkirim' && $persetujuanGudangAnda)
+                                            <span class="text-xs font-semibold text-amber-700">Gudang Anda menyetujui; menunggu Gudang desa mitra</span>
                                         @elseif ($masuk->status === 'terkirim')
                                             <span class="text-xs font-semibold text-amber-700">
-                                                Persetujuan {{ ($masuk->tgl_persetujuan_pengaju ? 1 : 0) + ($masuk->tgl_persetujuan_penerima ? 1 : 0) }}/2
+                                                Persetujuan {{ (int) $persetujuanPengajuValid + (int) $persetujuanPenerimaValid }}/2; menunggu keputusan Gudang desa Anda
                                             </span>
                                         @else
                                             <span class="text-xs font-semibold text-ink-500">{{ $masuk->status }}</span>
                                         @endif
                                     </td>
                                     <td class="px-3 py-2.5 text-right">
-                                        @if ($siapDilempar)
+                                        @if ($siapDilempar && $isAdminGudang)
                                             <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.dispatch', $masuk->id_permintaan_gudang) }}" class="inline">
                                                 @csrf
                                                 @method('PATCH')
@@ -104,7 +131,7 @@
                                             </form>
                                         @elseif ($masuk->status === 'dilempar')
                                             <span class="text-xs text-emerald-700">Menunggu tindak lanjut transaksi.</span>
-                                        @elseif ($masuk->status === 'terkirim' && $masuk->tgl_persetujuan_penerima === null)
+                                        @elseif (in_array($masuk->status, ['terkirim', 'disetujui'], true) && ! $persetujuanGudangAnda && $isAdminGudang)
                                             <div class="flex items-center justify-end gap-1.5">
                                                 <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.respond', $masuk->id_permintaan_gudang) }}" class="inline">
                                                     @csrf
@@ -120,9 +147,15 @@
                                                 </form>
                                             </div>
                                         @elseif ($masuk->status === 'terkirim')
-                                            <span class="text-xs text-amber-700">Persetujuan Gudang tercatat; menunggu desa pengirim.</span>
+                                            <span class="text-xs text-amber-700">
+                                                {{ $persetujuanGudangAnda ? 'Gudang Anda menyetujui; menunggu Gudang desa mitra.' : 'Menunggu keputusan Gudang desa Anda.' }}
+                                            </span>
+                                        @elseif ($siapDilempar)
+                                            <span class="text-xs text-amber-700">Menunggu tindak lanjut Gudang.</span>
+                                        @elseif ($masuk->status === 'disetujui' && $persetujuanGudangAnda)
+                                            <span class="text-xs text-amber-700">Menunggu Gudang desa mitra mengonfirmasi ulang.</span>
                                         @elseif ($masuk->status === 'disetujui')
-                                            <span class="text-xs text-amber-700">Persetujuan ulang kedua entitas diperlukan sebelum rekomendasi dapat dilempar.</span>
+                                            <span class="text-xs text-amber-700">Menunggu Gudang Anda mengonfirmasi ulang.</span>
                                         @else
                                             <span class="text-xs text-ink-400">—</span>
                                         @endif
@@ -138,11 +171,13 @@
         <section class="rounded-sm border border-paper-300 bg-white p-4 shadow-xs">
             <div class="border-b border-paper-200 pb-3">
                 <h2 class="font-semibold text-ink-900">Permintaan Keluar</h2>
-                <p class="mt-0.5 text-xs text-ink-500">Pantau tawaran atau permintaan yang dikirim Gudang ke desa mitra.</p>
+                <p class="mt-0.5 text-xs text-ink-500">Pantau pengajuan yang berasal dari Perencanaan Pengadaan untuk desa Anda.</p>
             </div>
 
             @if ($permintaanKeluar->isEmpty())
-                <p class="py-6 text-center text-sm text-ink-500">Belum ada permintaan keluar yang dikirim.</p>
+                <p class="py-6 text-center text-sm text-ink-500">
+                    {{ $statusPermintaan ? 'Tidak ada permintaan dengan status '.ucfirst($statusPermintaan).'.' : 'Belum ada permintaan keluar yang dikirim.' }}
+                </p>
             @else
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full min-w-[48rem] text-left text-sm">
@@ -159,10 +194,15 @@
                         <tbody class="divide-y divide-paper-100">
                             @foreach ($permintaanKeluar as $keluar)
                                 @php
-                                    $persetujuanLengkap = $keluar->tgl_persetujuan_pengaju !== null
-                                        && $keluar->tgl_persetujuan_penerima !== null;
-                                    $siapDilempar = $persetujuanLengkap
-                                        && in_array($keluar->status, ['terkirim', 'disetujui'], true);
+                                    $persetujuanPengajuValid = $keluar->tgl_persetujuan_pengaju !== null
+                                        && (int) $entitasPenyetujuGudang->get($keluar->id_persetujuan_pengaju, 0) === (int) $keluar->id_entitas_pengaju;
+                                    $persetujuanPenerimaValid = $keluar->tgl_persetujuan_penerima !== null
+                                        && (int) $entitasPenyetujuGudang->get($keluar->id_persetujuan_penerima, 0) === (int) $keluar->id_entitas_penerima;
+                                    $persetujuanLengkap = $persetujuanPengajuValid && $persetujuanPenerimaValid;
+                                    $persetujuanGudangAnda = (int) $keluar->id_entitas_pengaju === $entitasId
+                                        ? $persetujuanPengajuValid
+                                        : $persetujuanPenerimaValid;
+                                    $siapDilempar = $persetujuanLengkap && $keluar->status === 'disetujui';
                                 @endphp
                                 <tr>
                                     <td class="px-3 py-2.5 text-xs text-ink-600">{{ $keluar->created_at?->format('d/m/Y H:i') ?? '—' }}</td>
@@ -190,19 +230,23 @@
                                         @elseif ($keluar->status === 'kadaluarsa')
                                             <span class="text-xs font-semibold text-ink-500">Kedaluwarsa</span>
                                         @elseif ($siapDilempar)
-                                            <span class="text-xs font-semibold text-emerald-700">Disetujui kedua entitas</span>
+                                            <span class="text-xs font-semibold text-emerald-700">Disetujui Gudang kedua desa</span>
+                                        @elseif ($keluar->status === 'disetujui' && $persetujuanGudangAnda)
+                                            <span class="text-xs font-semibold text-amber-700">Gudang Anda menyetujui; Gudang desa mitra perlu mengonfirmasi ulang</span>
                                         @elseif ($keluar->status === 'disetujui')
-                                            <span class="text-xs font-semibold text-amber-700">Persetujuan lama belum tercatat lengkap</span>
+                                            <span class="text-xs font-semibold text-amber-700">Persetujuan lama perlu dikonfirmasi ulang oleh Gudang Anda</span>
+                                        @elseif ($keluar->status === 'terkirim' && $persetujuanGudangAnda)
+                                            <span class="text-xs font-semibold text-amber-700">Gudang Anda menyetujui; menunggu Gudang desa mitra</span>
                                         @elseif ($keluar->status === 'terkirim')
                                             <span class="text-xs font-semibold text-amber-700">
-                                                Persetujuan {{ ($keluar->tgl_persetujuan_pengaju ? 1 : 0) + ($keluar->tgl_persetujuan_penerima ? 1 : 0) }}/2
+                                                Persetujuan {{ (int) $persetujuanPengajuValid + (int) $persetujuanPenerimaValid }}/2; menunggu keputusan Gudang desa Anda
                                             </span>
                                         @else
                                             <span class="text-xs font-semibold text-ink-500">{{ $keluar->status }}</span>
                                         @endif
                                     </td>
                                     <td class="px-3 py-2.5 text-right">
-                                        @if ($siapDilempar)
+                                        @if ($siapDilempar && $isAdminGudang)
                                             <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.dispatch', $keluar->id_permintaan_gudang) }}" class="inline">
                                                 @csrf
                                                 @method('PATCH')
@@ -212,7 +256,7 @@
                                             </form>
                                         @elseif ($keluar->status === 'dilempar')
                                             <span class="text-xs text-emerald-700">Menunggu tindak lanjut transaksi.</span>
-                                        @elseif ($keluar->status === 'terkirim' && $keluar->tgl_persetujuan_pengaju === null)
+                                        @elseif (in_array($keluar->status, ['terkirim', 'disetujui'], true) && ! $persetujuanGudangAnda && $isAdminGudang)
                                             <div class="flex items-center justify-end gap-1.5">
                                                 <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.respond', $keluar->id_permintaan_gudang) }}" class="inline">
                                                     @csrf
@@ -228,9 +272,15 @@
                                                 </form>
                                             </div>
                                         @elseif ($keluar->status === 'terkirim')
-                                            <span class="text-xs text-amber-700">Persetujuan Gudang tercatat; menunggu desa tujuan.</span>
+                                            <span class="text-xs text-amber-700">
+                                                {{ $persetujuanGudangAnda ? 'Gudang Anda menyetujui; menunggu Gudang desa mitra.' : 'Menunggu keputusan Gudang desa Anda.' }}
+                                            </span>
+                                        @elseif ($siapDilempar)
+                                            <span class="text-xs text-amber-700">Menunggu tindak lanjut Gudang.</span>
+                                        @elseif ($keluar->status === 'disetujui' && $persetujuanGudangAnda)
+                                            <span class="text-xs text-amber-700">Menunggu Gudang desa mitra mengonfirmasi ulang.</span>
                                         @elseif ($keluar->status === 'disetujui')
-                                            <span class="text-xs text-amber-700">Persetujuan ulang kedua entitas diperlukan sebelum rekomendasi dapat dilempar.</span>
+                                            <span class="text-xs text-amber-700">Menunggu Gudang Anda mengonfirmasi ulang.</span>
                                         @else
                                             <span class="text-xs text-ink-400">—</span>
                                         @endif
