@@ -522,6 +522,12 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'qty_rekomendasi' => 80,
             'status' => 'terkirim',
         ]);
+        $permintaanTerkirim = DB::table('permintaan_antar_entitas_gudang')
+            ->where('id_hasil_pengaju', $this->idHasilDefisit)
+            ->where('id_hasil_penerima', $this->idHasilSurplus)
+            ->first();
+        $this->assertSame((int) $this->penggunaDefisit->id, (int) $permintaanTerkirim->id_persetujuan_pengaju);
+        $this->assertNotNull($permintaanTerkirim->tgl_persetujuan_pengaju);
         $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
         $this->assertSame($jumlahPermintaanPengadaanSebelumnya, DB::table('permintaan_pengadaan')->count());
 
