@@ -1,8 +1,8 @@
-<x-layouts.app title="Pencocokan Surplus-Defisit & Permintaan Pengadaan" eyebrow="Manajemen Gudang">
+<x-layouts.app title="Permintaan Pengadaan" eyebrow="Manajemen Gudang">
     <div class="space-y-6">
         <div>
             <p class="text-sm font-medium text-padi-700">Surplus-defisit dan kebutuhan pengadaan</p>
-            <h1 class="mt-1 text-2xl font-semibold text-ink-900">Pencocokan Surplus-Defisit &amp; Permintaan Pengadaan</h1>
+            <h1 class="mt-1 text-2xl font-semibold text-ink-900">Permintaan Pengadaan</h1>
             <p class="mt-2 max-w-3xl text-sm text-ink-600">
                 Tinjau permintaan pengadaan yang dikirim Perencanaan dan cocokkan kebutuhan antarentitas.
                 Persetujuan hanya meneruskan PR ke antrean Pembelian dan tidak mengubah stok.
