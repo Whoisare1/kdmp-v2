@@ -78,7 +78,7 @@ class DataAwalSeeder extends Seeder
 
         $beras = DB::table('komoditas')->updateOrInsert(
             ['nama' => 'Beras'],
-            ['kategori' => 'pangan', 'is_active' => true, 'updated_at' => now(), 'created_at' => now()]
+            ['kategori' => 'pertanian', 'is_active' => true, 'updated_at' => now(), 'created_at' => now()]
         );
         $berasId = DB::table('komoditas')->where('nama', 'Beras')->value('id');
         $sembakoId = DB::table('master_unit_usaha')->where('kode_unit_usaha', 'SEMBAKO')->value('id_unit_usaha');

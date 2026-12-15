@@ -130,7 +130,7 @@ class Sesi2ProduksiController extends Controller
         if (is_string($idKom) && str_starts_with($idKom, 'new:')) {
             $namaBaru = trim(substr($idKom, 4));
             if ($namaBaru !== '') {
-                $katBaru = $request->input('filter_kategori_komoditas') ?: 'Pertanian';
+                $katBaru = $request->input('filter_kategori_komoditas') ?: 'pertanian';
                 $kom = Komoditas::firstOrCreate(
                     ['nama' => $namaBaru],
                     ['kategori' => $katBaru, 'is_active' => true, 'satuan_standar' => 'kg']

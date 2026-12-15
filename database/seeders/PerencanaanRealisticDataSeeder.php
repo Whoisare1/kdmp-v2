@@ -95,31 +95,31 @@ class PerencanaanRealisticDataSeeder extends Seeder
         $komoditasData = [
             [
                 'nama' => 'Beras',
-                'kategori' => 'pangan_pokok',
+                'kategori' => 'pertanian',
                 'standar' => ['balita' => 0.12, 'anak' => 0.20, 'remaja' => 0.28, 'dewasa' => 0.30, 'lansia' => 0.22],
                 'satuan' => 'KG',
             ],
             [
                 'nama' => 'Jagung',
-                'kategori' => 'pangan_pokok',
+                'kategori' => 'pertanian',
                 'standar' => ['balita' => 0.08, 'anak' => 0.15, 'remaja' => 0.18, 'dewasa' => 0.20, 'lansia' => 0.12],
                 'satuan' => 'KG',
             ],
             [
                 'nama' => 'Gula Pasir',
-                'kategori' => 'sembako',
+                'kategori' => 'perkebunan',
                 'standar' => ['balita' => 0.010, 'anak' => 0.025, 'remaja' => 0.035, 'dewasa' => 0.030, 'lansia' => 0.020],
                 'satuan' => 'KG',
             ],
             [
                 'nama' => 'Minyak Goreng',
-                'kategori' => 'sembako',
+                'kategori' => 'perkebunan',
                 'standar' => ['balita' => 0.008, 'anak' => 0.018, 'remaja' => 0.025, 'dewasa' => 0.020, 'lansia' => 0.015],
                 'satuan' => 'LTR',
             ],
             [
                 'nama' => 'Telur Ayam',
-                'kategori' => 'hewani',
+                'kategori' => 'peternakan',
                 'standar' => ['balita' => 0.040, 'anak' => 0.060, 'remaja' => 0.070, 'dewasa' => 0.060, 'lansia' => 0.050],
                 'satuan' => 'KG',
             ],

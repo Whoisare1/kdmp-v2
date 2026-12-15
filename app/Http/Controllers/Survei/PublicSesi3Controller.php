@@ -31,10 +31,11 @@ class PublicSesi3Controller extends Controller
         // Semua komoditas aktif untuk dropdown pilih
         $komoditasList = Komoditas::where('is_active', true)
             ->orderByRaw("
-                CASE 
-                    WHEN kategori = 'Pertanian' THEN 1
-                    WHEN kategori = 'Peternakan' THEN 2
-                    WHEN kategori = 'Perikanan' THEN 3
+                CASE
+                    WHEN LOWER(TRIM(kategori)) = 'pertanian'  THEN 1
+                    WHEN LOWER(TRIM(kategori)) = 'perkebunan' THEN 2
+                    WHEN LOWER(TRIM(kategori)) = 'peternakan' THEN 3
+                    WHEN LOWER(TRIM(kategori)) = 'perikanan'  THEN 4
                     ELSE 50
                 END
             ")
@@ -48,11 +49,12 @@ class PublicSesi3Controller extends Controller
             ->get()
             ->groupBy('id_komoditas')
             ->sortBy(function ($group) {
-                $kategori = $group->first()->komoditas->kategori ?? 'Lainnya';
+                $kategori = strtolower(trim($group->first()->komoditas->kategori ?? ''));
                 $order = [
-                    'Pertanian'  => 1,
-                    'Peternakan' => 2,
-                    'Perikanan'  => 3,
+                    'pertanian'  => 1,
+                    'perkebunan' => 2,
+                    'peternakan' => 3,
+                    'perikanan'  => 4,
                 ];
                 return $order[$kategori] ?? 50;
             });
