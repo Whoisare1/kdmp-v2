@@ -53,6 +53,12 @@ return [
             ['11231', 'D', 'HPP'],   // Persediaan Bahan Jadi - Sembako
             ['431',   'K', 'HPP'],   // HPP Sembako
         ],
+        'RJP' => [ // Retur Penjualan - Potong Piutang
+            ['4213',  'D', 'NILAI'], // Retur Penjualan
+            ['1132',  'K', 'NILAI'], // Piutang Dagang
+            ['11231', 'D', 'HPP'],   // Persediaan Bahan Jadi - Sembako
+            ['431',   'K', 'HPP'],   // HPP Sembako
+        ],
 
         // ===== PEMBELIAN =====
         'BL' => [ // Pembelian Tunai Umum (alias API)

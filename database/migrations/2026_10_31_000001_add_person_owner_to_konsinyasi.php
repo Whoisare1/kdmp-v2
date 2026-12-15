@@ -9,6 +9,18 @@ return new class extends Migration
 {
     public function up(): void
     {
+        $reconciliationViewSql = null;
+        if (DB::getDriverName() === 'sqlite') {
+            $reconciliationViewSql = DB::table('sqlite_master')
+                ->where('type', 'view')
+                ->where('name', 'v_rekonsiliasi_konsinyasi')
+                ->value('sql');
+
+            if ($reconciliationViewSql) {
+                DB::statement('DROP VIEW IF EXISTS v_rekonsiliasi_konsinyasi');
+            }
+        }
+
         $this->ensurePartyPrimaryKey();
 
         $this->addMissingColumns('pengiriman_konsinyasi', [
@@ -25,6 +37,10 @@ return new class extends Migration
         $this->setNullable('stok_konsinyasi', 'id_entitas_pemilik');
         $this->addPartyForeignKey('pengiriman_konsinyasi');
         $this->addPartyForeignKey('stok_konsinyasi');
+
+        if ($reconciliationViewSql) {
+            DB::unprepared($reconciliationViewSql);
+        }
     }
 
     public function down(): void
@@ -60,11 +76,8 @@ return new class extends Migration
 
     private function ensurePartyPrimaryKey(): void
     {
-        $hasPrimaryKey = DB::table('information_schema.statistics')
-            ->where('TABLE_SCHEMA', DB::getDatabaseName())
-            ->where('TABLE_NAME', 'master_pihak')
-            ->where('INDEX_NAME', 'PRIMARY')
-            ->exists();
+        $hasPrimaryKey = collect(Schema::getIndexes('master_pihak'))
+            ->contains(fn (array $index): bool => (bool) ($index['primary'] ?? false));
 
         if ($hasPrimaryKey) {
             return;
@@ -99,13 +112,9 @@ return new class extends Migration
 
     private function setNullable(string $tableName, string $columnName): void
     {
-        $nullable = DB::table('information_schema.columns')
-            ->where('TABLE_SCHEMA', DB::getDatabaseName())
-            ->where('TABLE_NAME', $tableName)
-            ->where('COLUMN_NAME', $columnName)
-            ->value('IS_NULLABLE');
+        $column = collect(Schema::getColumns($tableName))->firstWhere('name', $columnName);
 
-        if ($nullable === 'YES') {
+        if ($column === null || $column['nullable']) {
             return;
         }
 
@@ -116,13 +125,11 @@ return new class extends Migration
 
     private function addPartyForeignKey(string $tableName): void
     {
-        $hasForeignKey = DB::table('information_schema.key_column_usage')
-            ->where('TABLE_SCHEMA', DB::getDatabaseName())
-            ->where('TABLE_NAME', $tableName)
-            ->where('COLUMN_NAME', 'id_pihak_pemilik')
-            ->where('REFERENCED_TABLE_NAME', 'master_pihak')
-            ->where('REFERENCED_COLUMN_NAME', 'id_pihak')
-            ->exists();
+        $hasForeignKey = collect(Schema::getForeignKeys($tableName))->contains(
+            fn (array $foreignKey): bool => $foreignKey['columns'] === ['id_pihak_pemilik']
+                && $foreignKey['foreign_table'] === 'master_pihak'
+                && $foreignKey['foreign_columns'] === ['id_pihak'],
+        );
 
         if ($hasForeignKey) {
             return;

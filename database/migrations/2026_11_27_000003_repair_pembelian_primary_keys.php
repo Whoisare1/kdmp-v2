@@ -9,6 +9,22 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            foreach ([
+                'pembelian' => 'id_pembelian',
+                'detail_pembelian' => 'id_detail',
+            ] as $tableName => $idColumn) {
+                $primaryKey = collect(DB::select("PRAGMA table_info('{$tableName}')"))
+                    ->firstWhere('name', $idColumn);
+
+                if ($primaryKey === null || (int) $primaryKey->pk !== 1 || (int) $primaryKey->notnull !== 1) {
+                    throw new RuntimeException("Primary key SQLite {$tableName}.{$idColumn} tidak sesuai.");
+                }
+            }
+
+            return;
+        }
+
         foreach ([
             'pembelian' => 'id_pembelian',
             'detail_pembelian' => 'id_detail',

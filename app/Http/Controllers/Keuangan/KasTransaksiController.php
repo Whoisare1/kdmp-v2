@@ -130,26 +130,11 @@ class KasTransaksiController extends Controller
         try {
             DB::beginTransaction();
             
-            // Simpan transaksi
-            $kasTrx->save();
-            
-            // Posting Jurnal
-            $headerJurnal = [
-                'tanggal_jurnal' => $kasTrx->tanggal->toDateString(),
-                'jenis_jurnal' => 'MANUAL',
-                'kode_transaksi' => $kodeTrxPrefix,
-                'nomor_nota' => $kasTrx->kode_trx,
-                'keterangan' => $kasTrx->keterangan,
-            ];
-            
-            $jurnal = $jurnalService->postingManual($headerJurnal, $baris);
-            
-            // Update status posting
-            $kasTrx->id_jurnal = $jurnal->id_jurnal;
-            $kasTrx->status_posting = 'T';
+            // Simpan transaksi di DB utama
             $kasTrx->save();
 
-            // Jika Kas Keluar untuk pembelian Aset Tetap (1211/1213/1214/1216), daftarkan otomatis ke Kartu Aset Tetap
+            // Jika Kas Keluar untuk pembelian Aset Tetap (1211/1213/1214/1216), daftarkan dulu
+            // ke Kartu Aset Tetap SEBELUM posting ke DB akuntansi agar tidak ada jurnal yatim bila gagal.
             $jumlahAsetTerdaftar = 0;
             if ($jenis === 'keluar' && ! empty($validated['kode_akun_lawan'])) {
                 $jumlahAsetTerdaftar = $penyusutanService->daftarkanDariTransaksi(
@@ -167,6 +152,22 @@ class KasTransaksiController extends Controller
                     ]]
                 );
             }
+
+            // Posting Jurnal
+            $headerJurnal = [
+                'tanggal_jurnal' => $kasTrx->tanggal->toDateString(),
+                'jenis_jurnal' => 'MANUAL',
+                'kode_transaksi' => $kodeTrxPrefix,
+                'nomor_nota' => $kasTrx->kode_trx,
+                'keterangan' => $kasTrx->keterangan,
+            ];
+
+            $jurnal = $jurnalService->postingManual($headerJurnal, $baris);
+
+            // Update status posting
+            $kasTrx->id_jurnal = $jurnal->id_jurnal;
+            $kasTrx->status_posting = 'T';
+            $kasTrx->save();
 
             DB::commit();
             $infoAset = $jumlahAsetTerdaftar > 0

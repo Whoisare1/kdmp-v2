@@ -11,6 +11,15 @@ use Illuminate\Support\Facades\Hash;
 class DemoPeranService
 {
     /**
+     * Tentukan apakah pintasan mode demo peran (login cepat tanpa password) diizinkan aktif.
+     * Di lingkungan produksi otomatis mati kecuali secara sadar diaktifkan lewat APP_DEMO_MODE=true.
+     */
+    public static function isDemoModeEnabled(): bool
+    {
+        return (bool) config('app.demo_mode', false);
+    }
+
+    /**
      * Definisi 7 peran utama berdasarkan urutan alur bisnis skripsi (Hulu ke Hilir).
      */
     public static function katalogPeran(): array
@@ -525,7 +534,7 @@ class DemoPeranService
                     [
                         'step' => '3C',
                         'judul' => 'Perbandingan Harga & Terbitkan Permintaan Pengadaan (PR)',
-                        'deskripsi' => 'Bandingkan harga pemasok/desa mitra dan buat serta setujui PR untuk komoditas defisit.',
+                        'deskripsi' => 'Bandingkan harga, buat draft PR, lalu ajukan ke Gudang untuk diperiksa dan disetujui.',
                         'route' => 'perencanaan.rekomendasi-pengadaan.index',
                         'route_sekunder' => 'perencanaan.perbandingan-harga.index',
                         'label_sekunder' => 'Perbandingan Harga',

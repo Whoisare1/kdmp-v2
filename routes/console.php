@@ -14,8 +14,17 @@ Schedule::command('idempotency:prune --hours=72')->daily();
 // Proses antrean jurnal transaksi gudang secara berkala
 Schedule::command('jurnal:proses-gudang')->everyMinute();
 
-// Cek stok minimum dan kirim notifikasi ke admin_gudang setiap jam
+// Cek stok minimum dan kirim notifikasi ke Gudang serta Perencanaan setiap jam
 Schedule::command('gudang:cek-stok-minimum')->hourly();
+
+// Cek batch barang yang sudah atau mendekati kedaluwarsa setiap jam
+Schedule::command('gudang:cek-kedaluwarsa')->hourly();
+
+// Cek batas waktu titipan konsinyasi setiap jam
+Schedule::command('konsinyasi:cek-batas-titip')->hourly();
+
+// Lepaskan reservasi surplus-defisit yang telah kedaluwarsa
+Schedule::command('gudang:lepaskan-reservasi-surplus')->everyMinute();
 
 // Penyusutan Aset Tetap V2 otomatis tiap akhir bulan + catch-up harian untuk bulan yang sudah selesai
 Schedule::command('akuntansi:proses-penyusutan --catch-up')->lastDayOfMonth('23:30');

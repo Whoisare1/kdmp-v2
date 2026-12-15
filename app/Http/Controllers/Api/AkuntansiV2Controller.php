@@ -7,18 +7,19 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class AkuntansiV2Controller extends Controller
 {
     /**
-     * Helper untuk validasi API Key dari Header X-API-KEY
+     * Helper untuk validasi API Key dari Header X-API-KEY (tidak menerima lewat query URL).
      */
     protected function authenticateEntity(Request $request): ?object
     {
-        $apiKey = $request->header('X-API-KEY') ?: $request->input('api_key');
+        $apiKey = trim((string) $request->header('X-API-KEY', ''));
 
-        if (!$apiKey) {
+        if ($apiKey === '' || strlen($apiKey) < 16) {
             return null;
         }
 
@@ -26,9 +27,11 @@ class AkuntansiV2Controller extends Controller
             ->where('is_active', 1)
             ->first();
 
-        if ($entitas) {
-            \App\Services\TenantAkuntansiService::switchToTenant($entitas);
+        if (! $entitas || ! is_string($entitas->api_key) || ! hash_equals($entitas->api_key, $apiKey)) {
+            return null;
         }
+
+        \App\Services\TenantAkuntansiService::switchToTenant($entitas);
 
         return $entitas;
     }
@@ -189,9 +192,17 @@ class AkuntansiV2Controller extends Controller
 
         } catch (\Exception $e) {
             DB::connection('akuntansi')->rollBack();
+            Log::error('API AkuntansiV2 catatTransaksi gagal', [
+                'id_entitas' => $entitas->id_entitas,
+                'nomor_nota' => $nomorNota,
+                'error'      => $e->getMessage(),
+            ]);
+
             return response()->json([
                 'status'  => 'error',
-                'message' => 'Gagal memproses transaksi jurnal: ' . $e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Gagal memproses transaksi jurnal: ' . $e->getMessage()
+                    : 'Gagal memproses transaksi jurnal. Silakan periksa log server.',
             ], 500);
         }
     }
@@ -225,9 +236,17 @@ class AkuntansiV2Controller extends Controller
                 'total_posted' => $totalPosted,
             ]);
         } catch (\Exception $e) {
+            Log::error('API AkuntansiV2 posting gagal', [
+                'id_entitas' => $entitas->id_entitas,
+                'nomor_nota' => $nomorNota,
+                'error'      => $e->getMessage(),
+            ]);
+
             return response()->json([
                 'status'  => 'error',
-                'message' => 'Gagal menjalankan posting SP: ' . $e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Gagal menjalankan posting SP: ' . $e->getMessage()
+                    : 'Gagal menjalankan posting jurnal. Silakan periksa log server.',
             ], 500);
         }
     }

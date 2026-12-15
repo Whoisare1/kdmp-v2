@@ -46,9 +46,9 @@
         </div>
         @if ($item->status === 'ditolak')
             <div class="rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">
-                <span class="font-semibold text-merah-900">Status: Ditolak</span> — Permintaan pengadaan ini telah ditolak dan tidak diteruskan ke antrean Order Pembelian.
+                <span class="font-semibold text-merah-900">Status: Ditolak</span> — PR belum diteruskan ke antrean Pembelian.
                 @if ($item->catatan)
-                    <p class="mt-1 text-xs text-merah-700 font-mono">{{ $item->catatan }}</p>
+                    <p class="mt-1 whitespace-pre-line text-xs text-merah-700">{{ $item->catatan }}</p>
                 @endif
             </div>
         @endif
@@ -56,6 +56,16 @@
             <div class="rounded-sm border border-sawah-200 bg-sawah-50 p-4 text-sm text-sawah-900">
                 PR telah disetujui Gudang dan dapat dipilih oleh petugas Pembelian. Transaksi tetap dibuat secara terpisah di modul Pembelian.
             </div>
+        @endif
+
+        @if ($item->status === 'disetujui')
+            <div class="rounded-sm border border-sawah-200 bg-sawah-50 p-4 text-sm text-sawah-900">
+                PR telah disetujui Gudang dan dapat dipilih oleh petugas Pembelian. Transaksi tetap dibuat secara terpisah di modul Pembelian.
+            </div>
+        @endif
+
+        @if ($errors->any())
+            <div class="rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">{{ $errors->first() }}</div>
         @endif
 
         <div class="flex items-center justify-between gap-4">

@@ -43,27 +43,29 @@
                             $navEntitasId = $navUser->id_entitas ?? session('entitas_aktif_pilihan');
                         @endphp
 
-                        {{-- Quick Switcher Peran Demo (Login Otomatis & Sinkronisasi Sidebar) --}}
-                        <form action="{{ route('demo.switch-peran') }}" method="POST" class="hidden lg:flex items-center gap-1.5 bg-paper-50 border border-paper-200 rounded-lg px-2.5 py-1 shadow-sm">
-                            @csrf
-                            <input type="hidden" name="mode" value="login">
-                            @if($navEntitasId)
-                                <input type="hidden" name="id_entitas" value="{{ $navEntitasId }}">
-                            @endif
-                            <span class="text-[10px] font-mono uppercase tracking-wider text-paper-500">Demo Peran:</span>
-                            <select
-                                name="peran"
-                                onchange="this.form.submit()"
-                                class="text-xs font-semibold text-ink-900 bg-transparent border-0 py-0.5 pl-1 pr-6 focus:ring-0 cursor-pointer"
-                                title="Pindah peran demo sekaligus login otomatis"
-                            >
-                                @foreach($navKatalogPeran as $kode => $info)
-                                    <option value="{{ $kode }}" @selected($navPeranAktif === $kode)>
-                                        {{ $info['ikon'] }} {{ $info['nama'] }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </form>
+                        {{-- Quick Switcher Peran Demo (hanya tampil bila APP_DEMO_MODE aktif) --}}
+                        @if(\App\Services\DemoPeranService::isDemoModeEnabled())
+                            <form action="{{ route('demo.switch-peran') }}" method="POST" class="hidden lg:flex items-center gap-1.5 bg-paper-50 border border-paper-200 rounded-lg px-2.5 py-1 shadow-sm">
+                                @csrf
+                                <input type="hidden" name="mode" value="login">
+                                @if($navEntitasId)
+                                    <input type="hidden" name="id_entitas" value="{{ $navEntitasId }}">
+                                @endif
+                                <span class="text-[10px] font-mono uppercase tracking-wider text-paper-500">Demo Peran:</span>
+                                <select
+                                    name="peran"
+                                    onchange="this.form.submit()"
+                                    class="text-xs font-semibold text-ink-900 bg-transparent border-0 py-0.5 pl-1 pr-6 focus:ring-0 cursor-pointer"
+                                    title="Pindah peran demo sekaligus login otomatis"
+                                >
+                                    @foreach($navKatalogPeran as $kode => $info)
+                                        <option value="{{ $kode }}" @selected($navPeranAktif === $kode)>
+                                            {{ $info['ikon'] }} {{ $info['nama'] }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </form>
+                        @endif
 
                         @if($navUser->id_entitas === null)
                             <form action="{{ route('admin.set_entitas') }}" method="POST" class="hidden md:flex items-center gap-2">

@@ -7,11 +7,16 @@
     @endif
 
     @if (! $item->id_jurnal)
-        <form id="post-jurnal-after-print" method="POST" action="{{ route("$routeBase.post-jurnal", $item) }}" class="hidden">
-            @csrf
-            @method('PATCH')
-        </form>
-        <p class="no-print mb-3 text-xs text-amber-800">Jurnal akan diposting otomatis setelah proses cetak struk selesai.</p>
+        <div class="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <span>Transaksi lama ini belum memiliki jurnal akuntansi.</span>
+            <form method="POST" action="{{ route("$routeBase.post-jurnal", $item) }}">
+                @csrf
+                @method('PATCH')
+                <button type="submit" class="rounded-sm bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700">
+                    Posting Jurnal Sekarang
+                </button>
+            </form>
+        </div>
     @endif
 
     <div class="no-print mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -377,21 +382,9 @@
     </style>
 
     <script>
-        let printRequested = false;
-        let journalRequestSent = false;
-
         window.printReceipt = function () {
-            printRequested = true;
             window.print();
         };
-
-        window.addEventListener('afterprint', function () {
-            if (!printRequested || journalRequestSent) return;
-            const form = document.getElementById('post-jurnal-after-print');
-            if (!form) return;
-            journalRequestSent = true;
-            form.submit();
-        });
 
         @if ($autoPrint ?? false)
             window.addEventListener('load', function () {

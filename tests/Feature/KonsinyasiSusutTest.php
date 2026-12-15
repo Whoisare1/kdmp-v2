@@ -6,6 +6,7 @@ use App\Models\Konsinyasi\PengirimanKonsinyasi;
 use App\Models\Pengguna;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class KonsinyasiSusutTest extends TestCase
@@ -151,6 +152,65 @@ class KonsinyasiSusutTest extends TestCase
         ]);
     }
 
+    public function test_retur_konsinyasi_mengembalikan_stok_ke_gudang_pemilik(): void
+    {
+        $penggunaPemilik = $this->buatPengguna($this->idEntitasPemilik, 'pemilik-'.bin2hex(random_bytes(3)).'@example.test');
+        $idGudangPemilik = (int) DB::table('gudang')->where('id_entitas', $this->idEntitasPemilik)->value('id_gudang');
+
+        DB::table('barang_per_koperasi')->insert([
+            'id_entitas' => $this->idEntitasPemilik,
+            'id_barang' => $this->idBarang,
+            'lacak_batch' => true,
+            'is_dijual' => true,
+            'harga_jual_standar' => 10,
+        ]);
+        DB::table('stok')->insert([
+            'id_gudang' => $idGudangPemilik,
+            'id_barang' => $this->idBarang,
+            'qty_on_hand' => 5,
+            'qty_reserved' => 0,
+            'hpp_rata2' => 4,
+            'nilai_persediaan' => 20,
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($penggunaPemilik)
+            ->post(route('konsinyasi.retur.store'), [
+                'id_stok_konsinyasi' => $this->idStokKonsinyasi,
+                'tanggal' => now()->toDateString(),
+                'qty_dikembalikan' => '3',
+                'catatan' => 'Sisa titipan ditarik kembali.',
+            ])
+            ->assertRedirect(route('konsinyasi.retur.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('stok_konsinyasi', [
+            'id_stok_konsinyasi' => $this->idStokKonsinyasi,
+            'qty_retur' => 3,
+            'qty_sisa' => 7,
+            'status' => 'aktif',
+        ]);
+        $this->assertDatabaseHas('stok', [
+            'id_gudang' => $idGudangPemilik,
+            'id_barang' => $this->idBarang,
+            'qty_on_hand' => 8,
+            'nilai_persediaan' => 32,
+        ]);
+        $this->assertDatabaseHas('kartu_stok', [
+            'id_entitas' => $this->idEntitasPemilik,
+            'id_gudang' => $idGudangPemilik,
+            'id_barang' => $this->idBarang,
+            'jenis_mutasi' => 'IN',
+            'ref_tipe' => 'RETUR_KONSINYASI',
+            'qty_masuk' => 3,
+        ]);
+        $this->assertDatabaseHas('stok_batch', [
+            'id_gudang' => $idGudangPemilik,
+            'id_barang' => $this->idBarang,
+            'qty_on_hand' => 3,
+        ]);
+    }
+
     private function buatEntitas(string $kode, string $nama): int
     {
         $idWilayah = DB::table('wilayah')->insertGetId([
@@ -197,17 +257,19 @@ class KonsinyasiSusutTest extends TestCase
             'updated_at' => now(),
         ]);
         $kodeAkun = 'T'.$suffix;
-        DB::table('master_coa')->insert([
-            'kode_anak' => $kodeAkun,
-            'nama_rekening' => 'Akun '.$suffix,
-            'posisi_normal' => 'D',
-            'is_transaction' => 'T',
-            'kelompok' => 'Aktiva',
-            'is_kontra' => false,
-            'level' => 3,
-            'urutan_laporan' => 1,
-            'is_active' => true,
-        ]);
+        if (Schema::hasTable('master_coa')) {
+            DB::table('master_coa')->insert([
+                'kode_anak' => $kodeAkun,
+                'nama_rekening' => 'Akun '.$suffix,
+                'posisi_normal' => 'D',
+                'is_transaction' => 'T',
+                'kelompok' => 'Aktiva',
+                'is_kontra' => false,
+                'level' => 3,
+                'urutan_laporan' => 1,
+                'is_active' => true,
+            ]);
+        }
         $idUnitUsaha = DB::table('master_unit_usaha')->insertGetId([
             'kode_unit_usaha' => 'U'.$suffix,
             'nama_unit_usaha' => 'Unit '.$suffix,
@@ -231,12 +293,20 @@ class KonsinyasiSusutTest extends TestCase
 
     private function buatPengguna(int $idEntitas, string $email): Pengguna
     {
-        return Pengguna::query()->create([
+        $pengguna = Pengguna::query()->create([
             'id_entitas' => $idEntitas,
             'nama' => 'Petugas '.$email,
             'email' => $email,
             'password' => 'password',
             'is_active' => true,
         ]);
+        $idPeran = DB::table('peran')->where('kode', 'admin_gudang')->value('id_peran')
+            ?? DB::table('peran')->insertGetId(['kode' => 'admin_gudang', 'nama' => 'Admin Gudang']);
+        DB::table('pengguna_peran')->insertOrIgnore([
+            'id_pengguna' => $pengguna->id,
+            'id_peran' => $idPeran,
+        ]);
+
+        return $pengguna;
     }
 }

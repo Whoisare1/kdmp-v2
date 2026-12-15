@@ -6,6 +6,7 @@ use App\Models\Konsinyasi\PengirimanKonsinyasi;
 use App\Models\Pengguna;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class KonsinyasiKonfirmasiPenerimaanTest extends TestCase
@@ -89,6 +90,143 @@ class KonsinyasiKonfirmasiPenerimaanTest extends TestCase
             ->assertDontSee('KON-');
     }
 
+    public function test_pengguna_tanpa_peran_gudang_atau_manajer_ditolak_di_rute_konsinyasi(): void
+    {
+        $penggunaKasir = Pengguna::query()->create([
+            'id_entitas' => $this->idEntitasPenerima,
+            'nama' => 'Kasir Non Konsinyasi',
+            'email' => 'kasir-konsinyasi-'.bin2hex(random_bytes(3)).'@example.test',
+            'password' => 'password',
+            'is_active' => true,
+        ]);
+        $idPeranKasir = DB::table('peran')->where('kode', 'kasir')->value('id_peran')
+            ?? DB::table('peran')->insertGetId(['kode' => 'kasir', 'nama' => 'Kasir']);
+        DB::table('pengguna_peran')->insertOrIgnore([
+            'id_pengguna' => $penggunaKasir->id,
+            'id_peran' => $idPeranKasir,
+        ]);
+
+        $this->actingAs($penggunaKasir)
+            ->get(route('konsinyasi.pengiriman.index'))
+            ->assertForbidden();
+    }
+
+    public function test_entitas_lain_tidak_dapat_mengubah_draft_pengiriman_konsinyasi(): void
+    {
+        $draft = PengirimanKonsinyasi::query()->create([
+            'kode_kiriman' => 'KON-DRAFT-'.strtoupper(bin2hex(random_bytes(3))),
+            'jenis_pemilik' => 'entitas',
+            'id_entitas_pemilik' => $this->idEntitasPemilik,
+            'id_entitas_penerima' => $this->idEntitasPenerima,
+            'id_gudang_asal' => DB::table('gudang')->where('id_entitas', $this->idEntitasPemilik)->value('id_gudang'),
+            'id_gudang_tujuan' => DB::table('gudang')->where('id_entitas', $this->idEntitasPenerima)->value('id_gudang'),
+            'tgl_kirim' => now()->toDateString(),
+            'model_imbalan' => 'selisih_harga',
+            'persen_komisi' => 0,
+            'penanggung_susut' => 'pemilik',
+            'status' => 'draft',
+            'status_posting' => 'F',
+        ]);
+
+        $this->actingAs($this->penggunaLain)
+            ->get(route('konsinyasi.pengiriman.edit', $draft->id_kiriman))
+            ->assertNotFound();
+
+        $this->actingAs($this->penggunaPenerima)
+            ->get(route('konsinyasi.pengiriman.edit', $draft->id_kiriman))
+            ->assertForbidden();
+    }
+
+    public function test_kirim_konsinyasi_memperhitungkan_stok_yang_sudah_direservasi(): void
+    {
+        $suffix = strtoupper(bin2hex(random_bytes(3)));
+        $idSatuan = DB::table('satuan')->insertGetId(['kode_satuan' => 'KG-K'.$suffix, 'is_active' => true]);
+        $idKomoditas = DB::table('komoditas')->insertGetId([
+            'kategori' => 'pangan',
+            'nama' => 'Komoditas K'.$suffix,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $kodeAkun = 'K'.$suffix;
+        if (Schema::hasTable('master_coa')) {
+            DB::table('master_coa')->insert([
+                'kode_anak' => $kodeAkun,
+                'nama_rekening' => 'Akun '.$suffix,
+                'posisi_normal' => 'D',
+                'is_transaction' => 'T',
+                'kelompok' => 'Aktiva',
+                'is_kontra' => false,
+                'level' => 3,
+                'urutan_laporan' => 1,
+                'is_active' => true,
+            ]);
+        }
+        $idUnitUsaha = DB::table('master_unit_usaha')->insertGetId([
+            'kode_unit_usaha' => 'UK'.$suffix,
+            'nama_unit_usaha' => 'Unit '.$suffix,
+            'kode_akun_persediaan' => $kodeAkun,
+            'kode_akun_pendapatan_anggota' => $kodeAkun,
+            'kode_akun_pendapatan_non_anggota' => $kodeAkun,
+            'kode_akun_hpp' => $kodeAkun,
+        ]);
+        $idBarang = DB::table('master_barang')->insertGetId([
+            'kode_barang' => 'BK'.$suffix,
+            'id_komoditas' => $idKomoditas,
+            'id_unit_usaha' => $idUnitUsaha,
+            'nama_barang' => 'Barang K'.$suffix,
+            'id_satuan_dasar' => $idSatuan,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $idGudangPemilik = (int) DB::table('gudang')->where('id_entitas', $this->idEntitasPemilik)->value('id_gudang');
+        $idGudangPenerima = (int) DB::table('gudang')->where('id_entitas', $this->idEntitasPenerima)->value('id_gudang');
+        DB::table('stok')->insert([
+            'id_gudang' => $idGudangPemilik,
+            'id_barang' => $idBarang,
+            'qty_on_hand' => 20,
+            'qty_reserved' => 15,
+            'hpp_rata2' => 10,
+            'nilai_persediaan' => 200,
+            'updated_at' => now(),
+        ]);
+
+        $draft = PengirimanKonsinyasi::query()->create([
+            'kode_kiriman' => 'KON-RSV-'.$suffix,
+            'jenis_pemilik' => 'entitas',
+            'id_entitas_pemilik' => $this->idEntitasPemilik,
+            'id_entitas_penerima' => $this->idEntitasPenerima,
+            'id_gudang_asal' => $idGudangPemilik,
+            'id_gudang_tujuan' => $idGudangPenerima,
+            'tgl_kirim' => now()->toDateString(),
+            'model_imbalan' => 'selisih_harga',
+            'persen_komisi' => 0,
+            'penanggung_susut' => 'pemilik',
+            'status' => 'draft',
+            'status_posting' => 'F',
+        ]);
+        DB::table('pengiriman_konsinyasi_detail')->insert([
+            'id_kiriman' => $draft->id_kiriman,
+            'id_barang' => $idBarang,
+            'qty_dasar' => 10,
+            'harga_titip_satuan' => 12,
+            'harga_jual_saran' => 15,
+            'hpp_pemilik' => 0,
+            'total_nilai_titip' => 0,
+            'total_hpp' => 0,
+        ]);
+
+        $hasil = app(\App\Services\KonsinyasiService::class)->kirim((int) $draft->id_kiriman);
+
+        $this->assertFalse($hasil);
+        $this->assertDatabaseHas('pengiriman_konsinyasi', [
+            'id_kiriman' => $draft->id_kiriman,
+            'status' => 'menunggu_stok',
+            'status_posting' => 'F',
+        ]);
+    }
+
     private function buatEntitas(string $kode, string $nama): int
     {
         $idWilayah = DB::table('wilayah')->insertGetId([
@@ -123,12 +261,20 @@ class KonsinyasiKonfirmasiPenerimaanTest extends TestCase
 
     private function buatPengguna(int $idEntitas, string $email): Pengguna
     {
-        return Pengguna::query()->create([
+        $pengguna = Pengguna::query()->create([
             'id_entitas' => $idEntitas,
             'nama' => 'Petugas '.$email,
             'email' => $email,
             'password' => 'password',
             'is_active' => true,
         ]);
+        $idPeran = DB::table('peran')->where('kode', 'admin_gudang')->value('id_peran')
+            ?? DB::table('peran')->insertGetId(['kode' => 'admin_gudang', 'nama' => 'Admin Gudang']);
+        DB::table('pengguna_peran')->insertOrIgnore([
+            'id_pengguna' => $pengguna->id,
+            'id_peran' => $idPeran,
+        ]);
+
+        return $pengguna;
     }
 }

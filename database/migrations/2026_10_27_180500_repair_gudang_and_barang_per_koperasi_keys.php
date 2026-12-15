@@ -8,6 +8,35 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            $expectedPrimaryKeys = [
+                'entitas' => ['id_entitas'],
+                'master_barang' => ['id_barang'],
+                'gudang' => ['id_gudang'],
+                'stok' => ['id_gudang', 'id_barang'],
+                'barang_per_koperasi' => ['id_entitas', 'id_barang'],
+            ];
+
+            foreach ($expectedPrimaryKeys as $table => $expected) {
+                $actual = collect(DB::select("PRAGMA table_info('{$table}')"))
+                    ->filter(fn ($column) => (int) $column->pk > 0)
+                    ->sortBy('pk')
+                    ->pluck('name')
+                    ->values()
+                    ->all();
+
+                if ($actual !== $expected) {
+                    throw new RuntimeException("Primary key SQLite {$table} tidak sesuai dengan skema yang diharapkan.");
+                }
+            }
+
+            if (DB::select('PRAGMA foreign_key_check') !== []) {
+                throw new RuntimeException('Perbaikan dibatalkan: ditemukan foreign key SQLite yang tidak valid.');
+            }
+
+            return;
+        }
+
         $this->assertColumnType('entitas', 'id_entitas');
         $this->assertColumnType('master_barang', 'id_barang');
         $this->assertColumnType('gudang', 'id_gudang');
