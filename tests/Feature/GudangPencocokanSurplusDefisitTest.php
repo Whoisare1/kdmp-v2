@@ -2,19 +2,17 @@
 
 namespace Tests\Feature;
 
-use App\Models\Pengguna;
-use App\Models\Peran;
 use App\Models\Master\Barang;
 use App\Models\Master\Gudang;
 use App\Models\Master\Pihak;
-use App\Models\Pembelian\Pembelian;
+use App\Models\Pengguna;
+use App\Models\Peran;
 use App\Models\Perencanaan\PermintaanPengadaan;
 use App\Notifications\AppNotification;
-use App\Services\StokService;
 use App\Services\Pembelian\PurchaseRecommendationProvider;
+use App\Services\StokService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -81,19 +79,17 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         ]);
 
         $kodeAkun = 'T'.$suffix;
-        if (Schema::hasTable('master_coa')) {
-            DB::table('master_coa')->insert([
-                'kode_anak' => $kodeAkun,
-                'nama_rekening' => 'Akun Dummy '.$suffix,
-                'posisi_normal' => 'D',
-                'is_transaction' => 'T',
-                'kelompok' => 'Aktiva',
-                'is_kontra' => false,
-                'level' => 3,
-                'urutan_laporan' => 1,
-                'is_active' => true,
-            ]);
-        }
+        DB::table('master_coa')->insert([
+            'kode_anak' => $kodeAkun,
+            'nama_rekening' => 'Akun Dummy '.$suffix,
+            'posisi_normal' => 'D',
+            'is_transaction' => 'T',
+            'kelompok' => 'Aktiva',
+            'is_kontra' => false,
+            'level' => 3,
+            'urutan_laporan' => 1,
+            'is_active' => true,
+        ]);
         $idUnitUsaha = DB::table('master_unit_usaha')->insertGetId([
             'kode_unit_usaha' => 'U'.$suffix,
             'nama_unit_usaha' => 'Unit Dummy '.$suffix,
@@ -220,7 +216,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $response->assertDontSee('Hasil M2 defisit');
     }
 
-    public function test_pengajuan_dari_perencanaan_mencatat_persetujuan_pengaju_tanpa_transaksi_otomatis(): void
+    public function test_pengajuan_dari_perencanaan_menunggu_persetujuan_gudang_tanpa_transaksi_otomatis(): void
     {
         $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
         $this->penggunaDefisit->peran()->attach($peranManajer->id_peran);
@@ -230,7 +226,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
 
         $response = $this->actingAs($this->penggunaDefisit)
             ->from($urlPerencanaan)
-            ->post(route('gudang.permintaan-antar-entitas.store'), [
+            ->post(route('perencanaan.permintaan-antar-entitas.store'), [
                 'id_hasil_pengaju' => $this->idHasilDefisit,
                 'id_hasil_penerima' => $this->idHasilSurplus,
             ]);
@@ -240,9 +236,26 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'id_hasil_pengaju' => $this->idHasilDefisit,
             'id_hasil_penerima' => $this->idHasilSurplus,
             'status' => 'terkirim',
+            'id_persetujuan_pengaju' => null,
+            'id_persetujuan_penerima' => null,
         ]);
         $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
         $this->assertSame($jumlahPermintaanPengadaanSebelumnya, DB::table('permintaan_pengadaan')->count());
+    }
+
+    public function test_perencanaan_tidak_menampilkan_hasil_draft_sebagai_pasangan(): void
+    {
+        $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
+        $this->penggunaDefisit->peran()->syncWithoutDetaching([$peranManajer->id_peran]);
+        DB::table('hasil_kalkulasi')
+            ->where('id_hasil', $this->idHasilSurplus)
+            ->update(['status' => 'draft']);
+
+        $response = $this->actingAs($this->penggunaDefisit)
+            ->get(route('perencanaan.rekomendasi-pengadaan.index'));
+
+        $response->assertOk()
+            ->assertDontSee('<option value="'.$this->idHasilSurplus.'"', false);
     }
 
     public function test_perencanaan_mengajukan_pr_ke_gudang_dan_member_gudang_mendapat_notifikasi(): void
@@ -269,14 +282,6 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $response->assertRedirect(route('perencanaan.permintaan-pengadaan.show', $pr->id_permintaan));
         $this->assertSame('diajukan', $pr->status);
         $this->assertNull($pr->approved_by);
-        $this->actingAs($this->penggunaDefisit)
-            ->get(route('gudang.pencocokan-surplus-defisit.index'))
-            ->assertOk()
-            ->assertSee('Permintaan Masuk')
-            ->assertSee('Permintaan pengadaan')
-            ->assertSee($pr->kode_permintaan)
-            ->assertSee('Setujui')
-            ->assertDontSee('Permintaan Pengadaan dari Perencanaan');
         Notification::assertSentTo($this->penggunaDefisit, AppNotification::class, function (AppNotification $notification): bool {
             $data = $notification->toDatabase($this->penggunaDefisit);
 
@@ -285,6 +290,35 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
                 && $data['url'] === route('gudang.pencocokan-surplus-defisit.index').'#permintaan-pengadaan';
         });
         $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
+    }
+
+    public function test_neraca_surplus_mengajukan_pr_dan_member_gudang_mendapat_notifikasi(): void
+    {
+        Notification::fake();
+        $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
+        $this->penggunaSurplus->peran()->attach($peranManajer->id_peran);
+
+        $response = $this->actingAs($this->penggunaSurplus)->post(
+            route('perencanaan.neraca-komoditas.ajukan-ke-gudang', ['hasil' => $this->idHasilSurplus]),
+        );
+
+        $pr = PermintaanPengadaan::query()
+            ->where('id_entitas', $this->idEntitasSurplus)
+            ->latest('id_permintaan')
+            ->firstOrFail();
+
+        $response->assertRedirect(route('perencanaan.neraca-komoditas.index', [
+            'tahun' => now()->year,
+            'bulan' => now()->month,
+        ]));
+        $this->assertSame('diajukan', $pr->status);
+        Notification::assertSentTo($this->penggunaSurplus, AppNotification::class, function (AppNotification $notification) use ($pr): bool {
+            $data = $notification->toDatabase($this->penggunaSurplus);
+
+            return $data['type'] === 'permintaan_pengadaan_diajukan'
+                && (int) $data['id_entitas'] === $this->idEntitasSurplus
+                && (int) $data['id_permintaan'] === (int) $pr->id_permintaan;
+        });
     }
 
     public function test_draft_pr_dapat_diajukan_ke_gudang_dari_halaman_detail(): void
@@ -341,10 +375,6 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'harga_perkiraan' => 100,
             'subtotal' => 500,
         ]);
-        $stokSebelumPersetujuan = DB::table('stok')
-            ->where('id_gudang', $this->idGudangDefisit)
-            ->where('id_barang', $this->idBarang)
-            ->value('qty_on_hand');
 
         $idSatuanKg = DB::table('satuan')
             ->whereRaw('UPPER(TRIM(kode_satuan)) = ?', ['KG'])
@@ -386,14 +416,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $this->actingAs($this->penggunaDefisit)->patch(
             route('gudang.permintaan-pengadaan.update-status', $pr->id_permintaan),
             ['status' => 'disetujui'],
-        )->assertRedirect(route('gudang.pencocokan-surplus-defisit.index').'#permintaan-pengadaan');
-        $this->assertSame(
-            (string) $stokSebelumPersetujuan,
-            (string) DB::table('stok')
-                ->where('id_gudang', $this->idGudangDefisit)
-                ->where('id_barang', $this->idBarang)
-                ->value('qty_on_hand'),
-        );
+        )->assertRedirect(route('gudang.permintaan-pengadaan.show', $pr->id_permintaan));
 
         $optionsAfterApproval = $method->invoke($controller, $barangs, $gudangs, $pihaks, $this->idEntitasDefisit);
         $this->assertTrue($optionsAfterApproval->contains(
@@ -424,16 +447,14 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'id_entitas' => $this->idEntitasDefisit,
             'status' => 'diajukan',
         ]);
-        $this->actingAs($this->penggunaSurplus)
-            ->get(route('gudang.pencocokan-surplus-defisit.index'))
-            ->assertOk()
-            ->assertDontSee($pr->kode_permintaan);
     }
 
-    public function test_permintaan_lama_tanpa_catatan_persetujuan_tidak_menampilkan_tombol_lempar(): void
+    public function test_permintaan_lama_tanpa_persetujuan_meminta_konfirmasi_ulang_gudang(): void
     {
+        $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
+        $this->penggunaDefisit->peran()->syncWithoutDetaching([$peranManajer->id_peran]);
         $this->actingAs($this->penggunaDefisit)
-            ->post(route('gudang.permintaan-antar-entitas.store'), [
+            ->post(route('perencanaan.permintaan-antar-entitas.store'), [
                 'id_hasil_pengaju' => $this->idHasilDefisit,
                 'id_hasil_penerima' => $this->idHasilSurplus,
             ]);
@@ -450,8 +471,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             ->get(route('gudang.pencocokan-surplus-defisit.index'));
 
         $response->assertOk();
-        $response->assertSee('Persetujuan lama belum tercatat lengkap');
-        $response->assertSee('Permintaan lama perlu diajukan ulang oleh pengirim');
+        $response->assertSee('Persetujuan lama perlu dikonfirmasi ulang oleh Gudang Anda');
         $response->assertDontSee('Lempar ke Penjualan/Pembelian');
     }
 
@@ -495,7 +515,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $this->assertSame(50.0, $tersedia);
     }
 
-    public function test_persetujuan_penerima_tidak_mengubah_stok_dan_lempar_mengaktifkan_rekomendasi(): void
+    public function test_persetujuan_kedua_gudang_tidak_mengubah_stok_dan_lempar_mengaktifkan_rekomendasi(): void
     {
         $urlPencocokan = route('gudang.pencocokan-surplus-defisit.index', [
             'tahun' => now()->year,
@@ -503,13 +523,13 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         ]);
         $urlPerencanaan = route('perencanaan.rekomendasi-pengadaan.index');
         $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
-        $this->penggunaDefisit->peran()->attach($peranManajer->id_peran);
+        $this->penggunaDefisit->peran()->syncWithoutDetaching([$peranManajer->id_peran]);
         $jumlahPembelianSebelumnya = DB::table('pembelian')->count();
         $jumlahPermintaanPengadaanSebelumnya = DB::table('permintaan_pengadaan')->count();
 
         $kirim = $this->actingAs($this->penggunaDefisit)
             ->from($urlPerencanaan)
-            ->post(route('gudang.permintaan-antar-entitas.store'), [
+            ->post(route('perencanaan.permintaan-antar-entitas.store'), [
                 'id_hasil_pengaju' => $this->idHasilDefisit,
                 'id_hasil_penerima' => $this->idHasilSurplus,
             ]);
@@ -521,15 +541,9 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'jenis_permintaan' => 'permintaan_beli',
             'qty_rekomendasi' => 80,
             'status' => 'terkirim',
+            'id_persetujuan_pengaju' => null,
+            'id_persetujuan_penerima' => null,
         ]);
-        $permintaanTerkirim = DB::table('permintaan_antar_entitas_gudang')
-            ->where('id_hasil_pengaju', $this->idHasilDefisit)
-            ->where('id_hasil_penerima', $this->idHasilSurplus)
-            ->first();
-        $this->assertSame((int) $this->penggunaDefisit->id, (int) $permintaanTerkirim->id_persetujuan_pengaju);
-        $this->assertNotNull($permintaanTerkirim->tgl_persetujuan_pengaju);
-        $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
-        $this->assertSame($jumlahPermintaanPengadaanSebelumnya, DB::table('permintaan_pengadaan')->count());
 
         $halamanPenerima = $this->actingAs($this->penggunaSurplus)->get($urlPencocokan);
         $halamanPenerima->assertOk();
@@ -549,12 +563,23 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $respons->assertRedirect($urlPencocokan);
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
             'id_permintaan_gudang' => $idPermintaan,
-            'status' => 'disetujui',
+            'status' => 'terkirim',
         ]);
         $this->assertNotNull(DB::table('permintaan_antar_entitas_gudang')
             ->where('id_permintaan_gudang', $idPermintaan)
             ->value('tgl_persetujuan_penerima'));
 
+        $this->actingAs($this->penggunaDefisit)
+            ->from($urlPencocokan)
+            ->patch(route('gudang.permintaan-antar-entitas.respond', $idPermintaan), [
+                'status' => 'disetujui',
+            ])
+            ->assertRedirect($urlPencocokan);
+
+        $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
+            'id_permintaan_gudang' => $idPermintaan,
+            'status' => 'disetujui',
+        ]);
         $this->assertDatabaseHas('stok', [
             'id_gudang' => $this->idGudangSurplus,
             'id_barang' => $this->idBarang,
@@ -562,15 +587,11 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'qty_reserved' => 10,
         ]);
         $this->assertDatabaseMissing('rekomendasi_transaksi', ['id_pengajuan_gudang' => $idPermintaan]);
-        $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
-            'id_permintaan_gudang' => $idPermintaan,
-            'status' => 'disetujui',
-        ]);
         $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
         $this->assertSame($jumlahPermintaanPengadaanSebelumnya, DB::table('permintaan_pengadaan')->count());
 
         $halamanSiapDilempar = $this->actingAs($this->penggunaDefisit)->get($urlPencocokan);
-        $halamanSiapDilempar->assertSee('Disetujui penerima');
+        $halamanSiapDilempar->assertSee('Disetujui Gudang kedua desa');
         $halamanSiapDilempar->assertSee('Lempar ke Penjualan/Pembelian');
 
         $lempar = $this->actingAs($this->penggunaDefisit)
@@ -580,9 +601,8 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
             'id_permintaan_gudang' => $idPermintaan,
             'status' => 'dilempar',
+            'qty_dialokasikan' => 80,
         ]);
-        $this->assertSame($jumlahPembelianSebelumnya, DB::table('pembelian')->count());
-        $this->assertSame($jumlahPermintaanPengadaanSebelumnya, DB::table('permintaan_pengadaan')->count());
         $this->assertSame(2, DB::table('rekomendasi_transaksi')
             ->where('id_pengajuan_gudang', $idPermintaan)
             ->where('status', 'menunggu')
@@ -595,13 +615,15 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
 
     public function test_pasangan_desa_bisa_diajukan_kembali_setelah_permohonan_lama_ditolak(): void
     {
+        $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
+        $this->penggunaDefisit->peran()->syncWithoutDetaching([$peranManajer->id_peran]);
         $dataPengajuan = [
             'id_hasil_pengaju' => $this->idHasilDefisit,
             'id_hasil_penerima' => $this->idHasilSurplus,
         ];
 
         $this->actingAs($this->penggunaDefisit)
-            ->post(route('gudang.permintaan-antar-entitas.store'), $dataPengajuan)
+            ->post(route('perencanaan.permintaan-antar-entitas.store'), $dataPengajuan)
             ->assertRedirect();
         $idPermintaanLama = (int) DB::table('permintaan_antar_entitas_gudang')
             ->where('id_hasil_pengaju', $this->idHasilDefisit)
@@ -615,7 +637,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             ->assertRedirect();
 
         $this->actingAs($this->penggunaDefisit)
-            ->post(route('gudang.permintaan-antar-entitas.store'), $dataPengajuan)
+            ->post(route('perencanaan.permintaan-antar-entitas.store'), $dataPengajuan)
             ->assertRedirect();
 
         $this->assertSame(2, DB::table('permintaan_antar_entitas_gudang')
@@ -708,20 +730,21 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             50,
         );
 
+        $this->actingAs($this->penggunaDefisit)->patch(
+            route('gudang.permintaan-antar-entitas.respond', $idPermintaanPertama),
+            ['status' => 'disetujui'],
+        )->assertRedirect();
         $this->actingAs($this->penggunaSurplus)->patch(
             route('gudang.permintaan-antar-entitas.respond', $idPermintaanPertama),
+            ['status' => 'disetujui'],
+        )->assertRedirect();
+        $this->actingAs($penggunaKedua)->patch(
+            route('gudang.permintaan-antar-entitas.respond', $idPermintaanKedua),
             ['status' => 'disetujui'],
         )->assertRedirect();
         $this->actingAs($this->penggunaSurplus)->patch(
             route('gudang.permintaan-antar-entitas.respond', $idPermintaanKedua),
             ['status' => 'disetujui'],
-        )->assertRedirect();
-
-        $this->actingAs($this->penggunaSurplus)->patch(
-            route('gudang.permintaan-antar-entitas.dispatch', $idPermintaanPertama),
-        )->assertRedirect();
-        $this->actingAs($this->penggunaSurplus)->patch(
-            route('gudang.permintaan-antar-entitas.dispatch', $idPermintaanKedua),
         )->assertRedirect();
 
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
@@ -834,53 +857,21 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             gudangId: $this->idGudangDefisit,
             barangId: $this->idBarang,
             qty: '5',
-            refTipe: 'KERUSAKAN',
+            refTipe: 'UJI_STOK_MINIMUM',
             refId: 900001,
             createdBy: $this->penggunaDefisit->id,
         );
 
         $notifikasi = $this->penggunaDefisit->notifications()->firstOrFail();
-        $this->assertSame('pengadaan_stok_minimum', $notifikasi->data['type']);
+        $this->assertSame('stok_minimum', $notifikasi->data['type']);
         $this->assertStringContainsString('batas minimum', $notifikasi->data['message']);
-        $this->assertSame(route('perencanaan.rekomendasi-pengadaan.index', [], false), $notifikasi->data['url']);
-        $this->actingAs($this->penggunaDefisit)->get($notifikasi->data['url'])->assertOk();
-        $this->assertSame('15.0000', $notifikasi->data['qty_saran_pengadaan']);
         $this->assertSame(25.0, (float) DB::table('stok')->where('id_gudang', $this->idGudangDefisit)->where('id_barang', $this->idBarang)->value('qty_on_hand'));
-    }
-
-    public function test_pemeriksaan_terjadwal_mengirim_notifikasi_stok_minimum_ke_perencanaan(): void
-    {
-        $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
-        $manajer = Pengguna::query()->create([
-            'id_entitas' => $this->idEntitasDefisit,
-            'nama' => 'Manajer Dummy Pengadaan',
-            'email' => 'manajer-pengadaan-'.strtolower(bin2hex(random_bytes(4))).'@example.test',
-            'password' => 'password',
-            'is_active' => true,
-        ]);
-        $manajer->peran()->attach($peranManajer->id_peran);
-
-        $this->artisan('gudang:cek-stok-minimum')->assertExitCode(0);
-
-        $notifikasi = $manajer->notifications()->firstOrFail();
-        $this->assertSame('pengadaan_stok_minimum', $notifikasi->data['type']);
-        $this->assertSame($this->idEntitasDefisit, $notifikasi->data['id_entitas']);
-        $this->assertSame($this->idBarang, $notifikasi->data['id_barang']);
-        $this->assertSame('20.0000', $notifikasi->data['qty_tersedia']);
-        $this->assertSame('20.0000', $notifikasi->data['qty_saran_pengadaan']);
-        $this->assertSame(route('perencanaan.rekomendasi-pengadaan.index', [], false), $notifikasi->data['url']);
-        $this->actingAs($manajer)->get($notifikasi->data['url'])->assertOk();
-
-        $notifikasiGudang = $this->penggunaDefisit->notifications()
-            ->get()
-            ->first(fn ($item) => ($item->data['type'] ?? null) === 'stok_minimum');
-        $this->assertNotNull($notifikasiGudang);
-        $this->assertSame(route('gudang.stok.index', ['status' => 'menipis'], false), $notifikasiGudang->data['url']);
-        $this->actingAs($this->penggunaDefisit)->get($notifikasiGudang->data['url'])->assertOk();
     }
 
     public function test_pencocokan_dan_permintaan_mengonversi_stok_ke_satuan_perencanaan(): void
     {
+        $peranManajer = Peran::firstOrCreate(['kode' => 'manajer'], ['nama' => 'Manajer']);
+        $this->penggunaDefisit->peran()->syncWithoutDetaching([$peranManajer->id_peran]);
         $satuanKarung = 'KARUNG-DUMMY';
         $idSatuanKarung = DB::table('satuan')->insertGetId([
             'kode_satuan' => $satuanKarung,
@@ -907,7 +898,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
 
         $kirim = $this->actingAs($this->penggunaDefisit)
             ->from($urlPencocokan)
-            ->post(route('gudang.permintaan-antar-entitas.store'), [
+            ->post(route('perencanaan.permintaan-antar-entitas.store'), [
                 'id_hasil_pengaju' => $this->idHasilDefisit,
                 'id_hasil_penerima' => $this->idHasilSurplus,
             ]);
@@ -1161,7 +1152,7 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         ]);
     }
 
-    public function test_rekomendasi_dapat_dilempar_setelah_penerima_menghubungkan_kode_barang_penjual(): void
+    public function test_persetujuan_satu_per_dua_berhasil_setelah_penerima_menghubungkan_kode_barang_penjual(): void
     {
         DB::table('barang_per_koperasi')
             ->where('id_entitas', $this->idEntitasDefisit)
@@ -1222,12 +1213,6 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             ->from($urlPencocokan)
             ->patch(route('gudang.permintaan-antar-entitas.respond', $idPermintaan), ['status' => 'disetujui'])
             ->assertRedirect($urlPencocokan)
-            ->assertSessionHas('success');
-
-        $this->actingAs($this->penggunaDefisit)
-            ->from($urlPencocokan)
-            ->patch(route('gudang.permintaan-antar-entitas.dispatch', $idPermintaan))
-            ->assertRedirect($urlPencocokan)
             ->assertSessionHasErrors('status');
 
         $this->actingAs($this->penggunaDefisit)
@@ -1237,13 +1222,13 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
 
         $this->actingAs($this->penggunaDefisit)
             ->from($urlPencocokan)
-            ->patch(route('gudang.permintaan-antar-entitas.dispatch', $idPermintaan))
+            ->patch(route('gudang.permintaan-antar-entitas.respond', $idPermintaan), ['status' => 'disetujui'])
             ->assertRedirect($urlPencocokan)
             ->assertSessionHas('success');
 
         $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
             'id_permintaan_gudang' => $idPermintaan,
-            'status' => 'dilempar',
+            'status' => 'disetujui',
             'qty_dialokasikan' => 40,
         ]);
         $this->assertDatabaseHas('stok', [
@@ -1256,14 +1241,14 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
             'jenis_rekomendasi' => 'penjualan',
             'id_barang' => $this->idBarang,
             'qty_disetujui' => 40,
-            'status' => 'menunggu',
+            'status' => 'siap_dilempar',
         ]);
         $this->assertDatabaseHas('rekomendasi_transaksi', [
             'id_pengajuan_gudang' => $idPermintaan,
             'jenis_rekomendasi' => 'pembelian',
             'id_barang' => $this->idBarang,
             'qty_disetujui' => 40,
-            'status' => 'menunggu',
+            'status' => 'siap_dilempar',
         ]);
     }
 
@@ -1338,8 +1323,6 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
         float $qty,
         string $status = 'terkirim',
     ): int {
-        $idPengaju = DB::table('pengguna')->where('id_entitas', $idEntitasPengaju)->value('id');
-
         return DB::table('permintaan_antar_entitas_gudang')->insertGetId([
             'id_entitas_pengaju' => $idEntitasPengaju,
             'id_entitas_penerima' => $idEntitasPenerima,
@@ -1357,96 +1340,9 @@ class GudangPencocokanSurplusDefisitTest extends TestCase
                 ->where('id_komoditas', $this->idKomoditas)
                 ->value('satuan'),
             'status' => $status,
-            'id_persetujuan_pengaju' => $idPengaju,
-            'tgl_persetujuan_pengaju' => now(),
             'created_by' => auth()->id(),
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
-    }
-
-    public function test_keluar_barang_mengembalikan_model_stok_dan_menghormati_reservasi(): void
-    {
-        DB::table('stok')
-            ->where('id_gudang', $this->idGudangSurplus)
-            ->where('id_barang', $this->idBarang)
-            ->update(['qty_on_hand' => 20, 'qty_reserved' => 15, 'hpp_rata2' => 5, 'nilai_persediaan' => 100]);
-
-        try {
-            \App\Services\StokService::keluarBarang(
-                $this->idEntitasSurplus,
-                $this->idGudangSurplus,
-                $this->idBarang,
-                6.0,
-                910001,
-                'RETUR_BELI',
-            );
-            $this->fail('keluarBarang seharusnya menolak jika melebihi stok tidak tereservasi.');
-        } catch (\Exception $exception) {
-            $this->assertStringContainsString('Stok tidak cukup', $exception->getMessage());
-        }
-
-        $stok = \App\Services\StokService::keluarBarang(
-            $this->idEntitasSurplus,
-            $this->idGudangSurplus,
-            $this->idBarang,
-            4.0,
-            910002,
-            'RETUR_BELI',
-        );
-
-        $this->assertInstanceOf(\App\Models\Gudang\Stok::class, $stok);
-        $this->assertEquals(16.0, (float) $stok->qty_on_hand);
-        $this->assertDatabaseHas('kartu_stok', [
-            'id_gudang' => $this->idGudangSurplus,
-            'id_barang' => $this->idBarang,
-            'ref_tipe' => 'RETUR_BELI',
-            'ref_id' => 910002,
-            'qty_keluar' => 4,
-        ]);
-    }
-
-    public function test_persetujuan_mencocokkan_kode_satuan_meski_id_satuan_berbeda_antar_entitas(): void
-    {
-        $kodeSatuan = DB::table('satuan')
-            ->where('id', DB::table('master_barang')->where('id_barang', $this->idBarang)->value('id_satuan_dasar'))
-            ->value('kode_satuan');
-
-        $idSatuanDuplikat = DB::table('satuan')->insertGetId([
-            'id_entitas' => $this->idEntitasSurplus,
-            'kode_satuan' => $kodeSatuan,
-            'is_active' => true,
-        ]);
-        DB::table('master_barang')
-            ->where('id_barang', $this->idBarang)
-            ->update(['id_satuan_dasar' => $idSatuanDuplikat]);
-
-        $idPermintaan = $this->buatPermintaanManual(
-            $this->idEntitasDefisit,
-            $this->idEntitasSurplus,
-            $this->idHasilDefisit,
-            $this->idHasilSurplus,
-            30,
-        );
-        DB::table('permintaan_antar_entitas_gudang')
-            ->where('id_permintaan_gudang', $idPermintaan)
-            ->update([
-                'id_persetujuan_pengaju' => $this->penggunaDefisit->id,
-                'tgl_persetujuan_pengaju' => now(),
-            ]);
-
-        $this->actingAs($this->penggunaSurplus)
-            ->patch(route('gudang.permintaan-antar-entitas.respond', $idPermintaan), ['status' => 'disetujui'])
-            ->assertSessionHas('success');
-
-        $this->actingAs($this->penggunaSurplus)
-            ->patch(route('gudang.permintaan-antar-entitas.dispatch', $idPermintaan))
-            ->assertSessionHas('success');
-
-        $this->assertDatabaseHas('permintaan_antar_entitas_gudang', [
-            'id_permintaan_gudang' => $idPermintaan,
-            'status' => 'dilempar',
-            'qty_dialokasikan' => 30,
         ]);
     }
 

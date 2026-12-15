@@ -185,14 +185,38 @@ class KalkulasiKebutuhanService
                     $totalBarisKebutuhan++;
                 }
 
-                // 5. Ambil data ketersediaan / potensi produksi lokal jika ada
-                $ketersediaan = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
+                // 5. Jumlahkan produksi bulanan pada periode yang dihitung.
+                $daftarKetersediaan = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
                     ->where('id_komoditas', $komoditas->id)
                     ->where('tahun', $tahun)
                     ->whereIn('bulan', $detailPeriode['bulan'])
-                    ->first();
+                    ->get(['jumlah_produksi', 'satuan']);
 
-                $totalKetersediaan = (float) ($ketersediaan ? $ketersediaan->jumlah_produksi : 0);
+                $satuanKetersediaan = $daftarKetersediaan
+                    ->pluck('satuan')
+                    ->map(fn ($satuan) => strtoupper(trim((string) $satuan)))
+                    ->unique()
+                    ->values();
+
+                if ($satuanKetersediaan->count() > 1) {
+                    throw new RuntimeException(
+                        "Kalkulasi {$komoditas->nama} dibatalkan karena satuan produksi tidak konsisten: "
+                        . $satuanKetersediaan->implode(', ') . '.'
+                    );
+                }
+
+                if (
+                    $satuanKetersediaan->isNotEmpty()
+                    && $satuanKetersediaan->first() !== strtoupper(trim((string) $satuanKomoditas))
+                ) {
+                    throw new RuntimeException(
+                        "Kalkulasi {$komoditas->nama} dibatalkan karena satuan produksi "
+                        . $satuanKetersediaan->first()
+                        . " berbeda dari satuan kebutuhan {$satuanKomoditas}."
+                    );
+                }
+
+                $totalKetersediaan = (float) $daftarKetersediaan->sum('jumlah_produksi');
                 $totalKebutuhan = round($subtotalKebutuhanKomoditas, 4);
                 $selisih = round($totalKetersediaan - $totalKebutuhan, 4);
 
@@ -219,7 +243,7 @@ class KalkulasiKebutuhanService
                     ->first();
 
                 $versi = 1;
-                if ($existingHasil && $existingHasil->status === 'disetujui') {
+                if ($existingHasil && in_array($existingHasil->status, ['disetujui', 'resmi'], true)) {
                     $versi = $existingHasil->versi + 1;
                 } elseif ($existingHasil) {
                     $versi = $existingHasil->versi;
@@ -246,7 +270,7 @@ class KalkulasiKebutuhanService
                         'id_unit_usaha_rekomendasi' => $unitUsahaRekomendasi,
                         'alasan_rekomendasi' => $statusSurplusDefisit === 'defisit' ? 'Kebutuhan melebihi ketersediaan lokal; rekomendasi pengadaan unit usaha.' : 'Produksi lokal mencukupi kebutuhan.',
                         'prioritas' => $statusSurplusDefisit === 'defisit' ? 1 : 3,
-                        'status' => 'draft',
+                        'status' => 'disetujui',
                         'created_at' => now(),
                     ]
                 );

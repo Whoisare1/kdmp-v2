@@ -162,7 +162,7 @@ class KebutuhanKomoditasController extends ModuleCrudController
     }
 
     /**
-     * Menjalankan kalkulasi kebutuhan bulanan komoditas via service.
+     * Menjalankan kalkulasi kebutuhan komoditas untuk satu periode enam bulan.
      */
     public function kalkulasi(Request $request, KalkulasiKebutuhanService $service): RedirectResponse
     {
@@ -177,11 +177,8 @@ class KebutuhanKomoditasController extends ModuleCrudController
             'komoditas_ids.*' => ['integer', 'distinct', 'exists:komoditas,id'],
             'redirect_to' => ['nullable', 'string', 'in:kebutuhan,neraca'],
         ]);
-        $legacyBulan = ($validated['periode'] ?? null) === null && isset($validated['bulan'])
-            ? (int) $validated['bulan']
-            : null;
-        $validated['periode'] ??= $legacyBulan !== null
-            ? PeriodeKalkulasi::fromMonth($legacyBulan)
+        $validated['periode'] ??= isset($validated['bulan'])
+            ? PeriodeKalkulasi::fromMonth((int) $validated['bulan'])
             : null;
         if ($validated['periode'] === null) {
             return back()->withErrors(['periode' => 'Periode perencanaan wajib dipilih.'])->withInput();
@@ -234,7 +231,7 @@ class KebutuhanKomoditasController extends ModuleCrudController
             $hasil = $service->hitungKebutuhan(
                 $idWilayah,
                 (int) $validated['tahun'],
-                $legacyBulan ?? $validated['periode'],
+                $validated['periode'],
                 $idKomoditasDipilih
             );
 

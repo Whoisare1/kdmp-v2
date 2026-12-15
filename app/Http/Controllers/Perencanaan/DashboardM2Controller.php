@@ -61,7 +61,10 @@ class DashboardM2Controller extends Controller
         // Query dasar hasil kalkulasi
         $queryHasil = HasilKalkulasi::with(['komoditas', 'wilayah'])
             ->where('id_wilayah', $idWilayah)
-            ->where('tahun', $tahun);
+            ->where('tahun', $tahun)
+            ->whereRaw(
+                'hasil_kalkulasi.versi = (SELECT MAX(h2.versi) FROM hasil_kalkulasi h2 WHERE h2.id_wilayah = hasil_kalkulasi.id_wilayah AND h2.id_komoditas = hasil_kalkulasi.id_komoditas AND h2.tahun = hasil_kalkulasi.tahun AND h2.bulan = hasil_kalkulasi.bulan)'
+            );
 
         if ($bulan !== null) {
             $queryHasil->where('bulan', $bulan);

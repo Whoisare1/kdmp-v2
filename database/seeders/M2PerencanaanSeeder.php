@@ -33,11 +33,11 @@ class M2PerencanaanSeeder extends Seeder
 
         // 2. Master Komoditas Pokok
         $komoditasList = [
-            ['kategori' => 'pangan_pokok', 'nama' => 'Beras'],
-            ['kategori' => 'sembako', 'nama' => 'Gula Pasir'],
-            ['kategori' => 'sembako', 'nama' => 'Minyak Goreng'],
-            ['kategori' => 'hewani', 'nama' => 'Telur Ayam'],
-            ['kategori' => 'hewani', 'nama' => 'Daging Sapi'],
+            ['kategori' => 'pertanian', 'nama' => 'Beras'],
+            ['kategori' => 'perkebunan', 'nama' => 'Gula Pasir'],
+            ['kategori' => 'perkebunan', 'nama' => 'Minyak Goreng'],
+            ['kategori' => 'peternakan', 'nama' => 'Telur Ayam'],
+            ['kategori' => 'peternakan', 'nama' => 'Daging Sapi'],
         ];
 
         $komoditasIds = [];
