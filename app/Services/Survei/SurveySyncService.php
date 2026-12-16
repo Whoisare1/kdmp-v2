@@ -299,51 +299,13 @@ class SurveySyncService
                     continue;
                 }
 
-                $satuanBaku = strtoupper(trim((string) $komoditas->satuan_standar));
-                $satuanSumber = strtoupper(trim((string) ($item['satuan'] ?? '')));
-
-                if ($satuanBaku === '') {
-                    $dataGaps[] = [
-                        'sesi_id' => $sesi->id,
-                        'modul' => 'Sesi 2 Produksi',
-                        'komoditas' => $komoditas->nama,
-                        'keterangan' => "Komoditas '{$komoditas->nama}' belum memiliki satuan baku pada Data Dasar.",
-                    ];
-                    continue;
-                }
-
-                if ($satuanSumber === '' || $satuanSumber !== $satuanBaku) {
-                    $unitSumber = $satuanSumber !== '' ? $satuanSumber : 'tidak dicantumkan';
-                    $dataGaps[] = [
-                        'sesi_id' => $sesi->id,
-                        'modul' => 'Sesi 2 Produksi',
-                        'komoditas' => $komoditas->nama,
-                        'keterangan' => "Satuan panen '{$unitSumber}' tidak sama dengan satuan baku '{$satuanBaku}' untuk komoditas '{$komoditas->nama}'. Data tidak disinkronkan.",
-                    ];
-                    continue;
-                }
+                $satuan = $item['satuan'] ?? $komoditas->satuan ?? 'KG';
 
                 // Ekstraksi Jadwal Panen Bulanan
                 $panenBulanan = $this->extractMonthlyHarvest($item);
 
                 foreach ($panenBulanan as $bulan => $qtyProduksi) {
                     if ($bulan < 1 || $bulan > 12) {
-                        continue;
-                    }
-
-                    $catatanLama = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
-                        ->where('id_komoditas', $komoditas->id)
-                        ->where('tahun', $tahun)
-                        ->where('bulan', $bulan)
-                        ->first();
-
-                    if ($catatanLama && strtoupper(trim($catatanLama->satuan)) !== $satuanBaku) {
-                        $dataGaps[] = [
-                            'sesi_id' => $sesi->id,
-                            'modul' => 'Sesi 2 Produksi',
-                            'komoditas' => $komoditas->nama,
-                            'keterangan' => "Catatan panen {$komoditas->nama} bulan {$bulan} tahun {$tahun} masih memakai satuan '{$catatanLama->satuan}'. Periksa jumlah sebelum menyamakan satuannya.",
-                        ];
                         continue;
                     }
 
@@ -357,7 +319,7 @@ class SurveySyncService
                         ],
                         [
                             'jumlah_produksi' => $qtyProduksi,
-                            'satuan' => $komoditas->satuan_standar,
+                            'satuan' => $satuan,
                             'id_sesi_survei' => $sesi->id,
                             'created_at' => now(),
                         ]
@@ -369,7 +331,7 @@ class SurveySyncService
                         'tahun' => $tahun,
                         'bulan' => $bulan,
                         'jumlah_produksi' => $qtyProduksi,
-                        'satuan' => $komoditas->satuan_standar,
+                        'satuan' => $satuan,
                     ];
                 }
             }

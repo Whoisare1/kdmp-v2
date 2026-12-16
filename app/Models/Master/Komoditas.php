@@ -10,15 +10,7 @@ class Komoditas extends Model
 {
     protected $table = 'komoditas';
 
-    protected $fillable = ['id_entitas', 'kategori', 'nama', 'alias_json', 'satuan_standar', 'is_active'];
-
-    /** 4 kategori baku yang diizinkan di seluruh sistem. */
-    const KATEGORI_LIST = [
-        'pertanian'  => 'Pertanian',
-        'perkebunan' => 'Perkebunan',
-        'peternakan' => 'Peternakan',
-        'perikanan'  => 'Perikanan',
-    ];
+    protected $fillable = ['id_entitas', 'kategori', 'nama', 'alias_json', 'is_active'];
 
     protected function casts(): array
     {

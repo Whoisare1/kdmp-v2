@@ -43,10 +43,9 @@ class ProduksiNarasumber extends Model
     }
 
     const KATEGORI_KOMODITAS_LIST = [
-        'pertanian'  => 'Pertanian',
-        'perkebunan' => 'Perkebunan',
-        'peternakan' => 'Peternakan',
-        'perikanan'  => 'Perikanan',
+        'Pertanian',
+        'Perikanan',
+        'Peternakan',
     ];
 
     const SATUAN_LIST = [
