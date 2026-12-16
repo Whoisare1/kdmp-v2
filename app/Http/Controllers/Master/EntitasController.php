@@ -221,8 +221,8 @@ class EntitasController extends Controller
     }
 
     /**
-     * Inisialisasi data dasar wajib (Gudang, Kas & Bank, Periode 1..13, Pihak Mitra, Satuan Ukur,
-     * dan Komoditas pokok) untuk entitas yang baru disetujui agar langsung siap dipakai tanpa
+     * Inisialisasi data dasar wajib (Gudang, Kas & Bank, Pihak Mitra, dan Komoditas pokok)
+     * untuk entitas yang baru disetujui agar langsung siap dipakai tanpa
      * mengisi master referensi dasar satu per satu (Master Barang tetap diisi oleh tiap entitas).
      */
     public static function provisionDefaultMasterData(Entitas $entitas): void
@@ -260,14 +260,15 @@ class EntitasController extends Controller
             }
         }
 
-        // 3. Database Akuntansi Tenant (6 tabel konsep dosen: master_coa, jurnal, buku_besar, neraca, periode_tutup, setting_jurnal)
-        try {
-            $entitasObj = Entitas::find($idEntitas);
-            if ($entitasObj) {
-                \App\Services\TenantAkuntansiService::provisionTenantDatabase($entitasObj);
-            }
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("Provisioning tenant entitas #{$idEntitas}: " . $e->getMessage());
+        // Provisioning tenant membuat database/tabel, jadi harus berjalan setelah transaksi utama commit.
+        $provisionTenant = static function () use ($idEntitas): void {
+            $entitasObj = Entitas::findOrFail($idEntitas);
+            \App\Services\TenantAkuntansiService::provisionTenantDatabase($entitasObj);
+        };
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($provisionTenant);
+        } else {
+            $provisionTenant();
         }
 
         // 4. Relasi Pihak 'entitas_lain' timbal-balik dengan entitas aktif lainnya (untuk Konsinyasi M7)
@@ -301,7 +302,7 @@ class EntitasController extends Controller
             );
         }
 
-        // 5. Satuan Ukur & Komoditas Dasar per entitas (tanpa membuat Master Barang otomatis)
+        // 5. Satuan memakai katalog bersama; komoditas pokok dipastikan tersedia secara global.
         self::provisionDefaultSatuanDanKomoditas($idEntitas);
     }
 

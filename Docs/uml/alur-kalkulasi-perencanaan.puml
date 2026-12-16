@@ -1,0 +1,141 @@
+@startuml M2_Data_Dasar_dan_Kalkulasi
+title Modul Kalkulasi Kebutuhan - Data Dasar sampai Hasil
+
+start
+partition "Manajer Perencanaan" {
+  :Pilih desa aktif dan tahun;
+  :Pilih daftar komoditas untuk kalkulasi desa;
+}
+
+partition "Data Dasar" {
+  :Isi data demografi lima kelompok umur;
+  :Catat/sinkronkan ketersediaan panen per bulan;
+  :Tetapkan satuan baku komoditas;
+  :Isi standar konsumsi per kelompok umur dan masa berlaku;
+}
+
+partition "KalkulasiKebutuhanService" {
+  if (Data demografi lima kelompok lengkap?) then (Ya)
+  else (Tidak)
+    :Batalkan kalkulasi dan tampilkan kelompok yang kurang;
+    stop
+  endif
+
+  :Ambil standar yang berlaku pada periode;
+  if (Standar lengkap untuk seluruh kelompok umur?) then (Ya)
+  else (Tidak)
+    :Lewati komoditas tanpa standar lengkap;
+  endif
+
+  if (Satuan standar konsisten dan sama dengan satuan produksi?) then (Ya)
+  else (Tidak)
+    :Batalkan transaksi kalkulasi dan tampilkan konflik satuan;
+    stop
+  endif
+
+  :Hitung kebutuhan per kelompok umur\npenduduk x standar harian x hari periode,\natau standar bulanan x enam bulan;
+  :Jumlahkan produksi dari enam bulan periode;
+  :Simpan snapshot kebutuhan pada bulan awal periode;
+  :Simpan versi hasil neraca terbaru\nstatus disetujui secara otomatis;
+}
+
+partition "Neraca Komoditas" {
+  :Tampilkan kebutuhan, ketersediaan,\nselisih, status dan versi hasil;
+}
+stop
+@enduml
+
+@startuml M2_Neraca_dan_Laporan
+title Dashboard, Neraca dan Laporan - Membaca Hasil Kalkulasi
+
+start
+partition "Dashboard M2" {
+  :Pilih desa/tahun/periode;
+  :Ringkas versi hasil terbaru,\ndata demografi dan produksi;
+}
+
+partition "Neraca Komoditas" {
+  :Pilih tahun/periode dan filter;
+  :Baca versi hasil terbaru untuk desa aktif;
+  :Buka rincian kebutuhan dan status surplus/defisit;
+}
+
+partition "Laporan" {
+  :Baca versi terbaru berstatus disetujui/resmi;
+  :Terapkan filter periode, kategori dan status;
+  :Tampilkan rekap tanpa menjalankan kalkulasi ulang;
+}
+
+if (Hasil neraca surplus dan dipilih "Ajukan ke Gudang"?) then (Ya)
+  partition "Perencanaan" {
+    :Pastikan barang dan Gudang aktif tersedia;
+    if (Sudah ada pengajuan aktif?) then (Ya)
+      :Tolak pengajuan duplikat;
+      stop
+    else (Tidak)
+      :Buat PR penerimaan berstatus diajukan;
+      :Kirim notifikasi ke petugas entitas sendiri;
+    endif
+  }
+  partition "Gudang" {
+    :Tinjau dan verifikasi pengajuan;
+    :Stok berubah hanya setelah penerimaan diproses;
+  }
+else (Tidak)
+  :Laporan dan halaman neraca hanya membaca hasil;
+endif
+stop
+@enduml
+
+@startuml M3_Perencanaan_Pengadaan
+title Perencanaan Pengadaan - PR dan Pencocokan Antarentitas
+
+start
+partition "Perencanaan Pengadaan" {
+  :Baca hasil terbaru berstatus disetujui/resmi\nuntuk desa aktif;
+  :Cari pasangan desa dengan komoditas,\nperiode dan tahun sama serta status berlawanan;
+}
+
+if (Buat PR langsung dari hasil defisit?) then (Ya)
+  partition "Perencanaan" {
+    :Periksa hasil defisit milik desa aktif;
+    :Bandingkan harga periode dari data harga\natau survei yang disetujui dan satuannya;
+    :Pilih barang dan Gudang milik entitas;
+    if (Simpan sebagai draft?) then (Ya)
+      :Simpan PR berstatus draft;
+    else (Ajukan)
+      :Simpan PR berstatus diajukan;
+      :Kirim notifikasi ke Gudang entitas sendiri;
+    endif
+  }
+  partition "Gudang" {
+    :Tinjau PR dan putuskan sesuai alur Gudang;
+  }
+else (Cocokkan dengan desa lain)
+  partition "Perencanaan" {
+    :Pilih pasangan hasil surplus/defisit;
+    :Validasi hasil terbaru, komoditas, periode,\ntahun, satuan dan stok kedua entitas;
+    :Simpan permintaan antarentitas;
+    :Kirim notifikasi ke Gudang kedua entitas;
+  }
+  partition "Gudang kedua entitas" {
+    :Masing-masing Gudang memberi keputusan;
+    if (Keduanya menyetujui?) then (Ya)
+      :Petugas Gudang melempar rekomendasi;
+      :Sistem mengalokasikan dan mereservasi stok sumber;
+      :Kirim rekomendasi ke daftar Penjualan/Pembelian;
+      :Transaksi final tetap dibuat oleh modul masing-masing;
+    else (Tidak)
+      :Permintaan ditolak atau menunggu keputusan mitra;
+    endif
+  }
+endif
+
+note right
+PR langsung dan pencocokan antarentitas adalah dua jalur berbeda.
+Pengajuan tidak membuat jurnal atau transaksi final.
+Route rekomendasi desa terpisah belum memiliki form aktif di view;
+karena itu tidak digambarkan sebagai alur pengguna.
+end note
+stop
+@enduml

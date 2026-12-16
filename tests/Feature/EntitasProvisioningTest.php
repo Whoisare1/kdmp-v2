@@ -9,9 +9,11 @@ use App\Models\Pengguna;
 use App\Models\Peran;
 use App\Models\Tenant\Entitas;
 use App\Models\Tenant\Wilayah;
+use App\Services\TenantAkuntansiService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class EntitasProvisioningTest extends TestCase
@@ -23,26 +25,6 @@ class EntitasProvisioningTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-
-        DB::table('master_coa')->insertOrIgnore([
-            ['kode_anak' => '1111', 'nama_rekening' => 'Kas', 'kelompok' => 'Aktiva', 'posisi_normal' => 'D', 'is_transaction' => 'T', 'level' => 4, 'is_kontra' => 0, 'urutan_laporan' => 1, 'is_active' => 1],
-            ['kode_anak' => '11121', 'nama_rekening' => 'Bank A', 'kelompok' => 'Aktiva', 'posisi_normal' => 'D', 'is_transaction' => 'T', 'level' => 5, 'is_kontra' => 0, 'urutan_laporan' => 2, 'is_active' => 1],
-            ['kode_anak' => '1123', 'nama_rekening' => 'Persediaan Sembako', 'kelompok' => 'Aktiva', 'posisi_normal' => 'D', 'is_transaction' => 'T', 'level' => 4, 'is_kontra' => 0, 'urutan_laporan' => 3, 'is_active' => 1],
-            ['kode_anak' => '411', 'nama_rekening' => 'Penjualan Anggota', 'kelompok' => 'Pendapatan', 'posisi_normal' => 'K', 'is_transaction' => 'T', 'level' => 3, 'is_kontra' => 0, 'urutan_laporan' => 10, 'is_active' => 1],
-            ['kode_anak' => '412', 'nama_rekening' => 'Penjualan Non Anggota', 'kelompok' => 'Pendapatan', 'posisi_normal' => 'K', 'is_transaction' => 'T', 'level' => 3, 'is_kontra' => 0, 'urutan_laporan' => 11, 'is_active' => 1],
-            ['kode_anak' => '511', 'nama_rekening' => 'HPP Sembako', 'kelompok' => 'Biaya', 'posisi_normal' => 'D', 'is_transaction' => 'T', 'level' => 3, 'is_kontra' => 0, 'urutan_laporan' => 20, 'is_active' => 1],
-        ]);
-
-        DB::table('master_unit_usaha')->updateOrInsert(
-            ['kode_unit_usaha' => 'SEMBAKO'],
-            [
-                'nama_unit_usaha' => 'Sembako',
-                'kode_akun_persediaan' => '1123',
-                'kode_akun_pendapatan_anggota' => '411',
-                'kode_akun_pendapatan_non_anggota' => '412',
-                'kode_akun_hpp' => '511',
-            ]
-        );
 
         foreach (['super_admin' => 'Super Administrator', 'manajer' => 'Manajer'] as $kode => $nama) {
             Peran::firstOrCreate(['kode' => $kode], ['nama' => $nama]);
@@ -60,9 +42,25 @@ class EntitasProvisioningTest extends TestCase
         $this->superAdmin = Pengguna::withoutGlobalScopes()->findOrFail($idAdmin);
     }
 
-    public function test_approve_entitas_baru_mengisi_satuan_dan_komoditas_default_tanpa_barang(): void
+    public function test_approve_entitas_baru_menggunakan_katalog_master_global_tanpa_membuat_barang(): void
     {
         $sfx = uniqid();
+        DB::table('satuan')->insert([
+            [
+                'kode_satuan' => 'KG',
+                'alias_json' => json_encode(['kilogram', 'kg']),
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'kode_satuan' => 'KARUNG',
+                'alias_json' => json_encode(['karung']),
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
         $wilayah = Wilayah::create(['tingkat' => 'desa', 'nama' => 'Desa Baru ' . $sfx]);
 
         $entitas = Entitas::create([
@@ -92,16 +90,24 @@ class EntitasProvisioningTest extends TestCase
         // Data wajib operasional terbuat
         $this->assertDatabaseHas('gudang', ['id_entitas' => $idEntitas, 'kode_gudang' => 'UTAMA']);
         $this->assertDatabaseHas('master_kas_bank', ['id_entitas' => $idEntitas, 'kode_akun' => '1111']);
-        $this->assertSame(13, DB::table('periode_akuntansi')->where('id_entitas', $idEntitas)->count());
+        $entitas = $entitas->fresh();
+        $this->assertNotEmpty($entitas->database_akuntansi);
+        TenantAkuntansiService::switchToTenant($entitas);
+        $this->assertTrue(Schema::connection('akuntansi')->hasTable('master_coa'));
+        $this->assertTrue(Schema::connection('akuntansi')->hasTable('jurnal'));
 
-        // Satuan & Komoditas dasar terbuat untuk entitas baru
+        // Satuan dipakai dari katalog global; komoditas dasar tetap dibuat global.
         $this->assertSame(
-            ['BOX', 'BUTIR', 'KARUNG', 'KG', 'LTR', 'PCS', 'UNIT'],
+            ['KARUNG', 'KG'],
             Satuan::forEntitas($idEntitas)->orderBy('kode_satuan')->pluck('kode_satuan')->all()
         );
         $this->assertSame(
             ['Beras', 'Cabai Merah', 'Daging Sapi', 'Gula Pasir', 'Jagung', 'Minyak Goreng', 'Telur Ayam'],
             Komoditas::forEntitas($idEntitas)->orderBy('nama')->pluck('nama')->all()
+        );
+        $this->assertSame(
+            0,
+            DB::table('satuan')->where('id_entitas', $idEntitas)->count()
         );
 
         // Master Barang tetap kosong ("tanpa barang")
@@ -114,26 +120,23 @@ class EntitasProvisioningTest extends TestCase
             ->assertOk()
             ->assertSee('Beras')
             ->assertSee('KG')
-            ->assertSee('KARUNG')
-            ->assertSee('UNIT');
+            ->assertSee('KARUNG');
 
         // Idempoten dan tidak menimpa kustomisasi pengguna saat dipanggil ulang
         DB::table('satuan')
-            ->where('id_entitas', $idEntitas)
-            ->where('kode_satuan', 'BUTIR')
+            ->where('kode_satuan', 'KG')
             ->update(['is_active' => false]);
 
         EntitasController::provisionDefaultMasterData($entitas->fresh());
 
-        $this->assertSame(7, Satuan::forEntitas($idEntitas)->count());
+        $this->assertSame(2, Satuan::forEntitas($idEntitas)->count());
         $this->assertSame(7, Komoditas::forEntitas($idEntitas)->count());
         $this->assertFalse((bool) DB::table('satuan')
-            ->where('id_entitas', $idEntitas)
-            ->where('kode_satuan', 'BUTIR')
+            ->where('kode_satuan', 'KG')
             ->value('is_active'));
     }
 
-    public function test_tambah_entitas_approved_lewat_super_admin_mengisi_satuan_dan_komoditas_tanpa_barang(): void
+    public function test_tambah_entitas_approved_lewat_super_admin_menggunakan_komoditas_global_tanpa_barang(): void
     {
         $sfx = uniqid();
         $res = $this->actingAs($this->superAdmin)->post(route('master.entitas.store'), [
@@ -154,8 +157,12 @@ class EntitasProvisioningTest extends TestCase
 
         $entitas = Entitas::where('kode_entitas', 'SA-' . $sfx)->firstOrFail();
 
-        $this->assertSame(7, Satuan::forEntitas($entitas->id_entitas)->count());
+        $this->assertSame(0, DB::table('satuan')->where('id_entitas', $entitas->id_entitas)->count());
         $this->assertSame(7, Komoditas::forEntitas($entitas->id_entitas)->count());
+        $this->assertSame(
+            7,
+            DB::table('komoditas')->whereNull('id_entitas')->count()
+        );
         $this->assertSame(0, DB::table('master_barang')->where('id_entitas', $entitas->id_entitas)->count());
     }
 }

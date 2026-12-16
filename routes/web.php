@@ -71,9 +71,9 @@ Route::middleware('auth')->get('/home', function () {
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
-    Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:10,1')->name('login.store');
+    Route::post('/login', [LoginController::class, 'store'])->name('login.store');
     Route::get('/register', [RegisterController::class, 'create'])->name('register');
-    Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:5,1')->name('register.store');
+    Route::post('/register', [RegisterController::class, 'store'])->name('register.store');
 });
 
 // ===== Modul Survei Lapangan KDMP =====
@@ -83,8 +83,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/notifikasi', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications.index');
-    Route::patch('/notifikasi/dibaca-semua', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead'])
-        ->name('notifications.read-all');
     Route::patch('/notifikasi/{id}/dibaca', [\App\Http\Controllers\NotificationController::class, 'markAsRead'])
         ->name('notifications.read');
 
@@ -124,11 +122,13 @@ Route::middleware('auth')->group(function () {
     // ===== M2/M3 â€” Kalkulasi Kebutuhan & Perencanaan =====
     Route::prefix('perencanaan')->name('perencanaan.')->middleware('peran:manajer')->group(function () {
         Route::get('dashboard', [DashboardM2Controller::class, 'index'])->name('dashboard');
-        Route::resource('demografi', DemografiController::class);
-        Route::resource('potensi-produksi', PotensiProduksiController::class);
+        Route::resource('demografi', DemografiController::class)->only(['index', 'store', 'update']);
+        Route::resource('potensi-produksi', PotensiProduksiController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::post('potensi-produksi/komoditas', [PotensiProduksiController::class, 'storeKomoditas'])
             ->name('potensi-produksi.komoditas.store');
-        Route::resource('standar-kebutuhan', StandarKebutuhanController::class);
+        Route::put('potensi-produksi/komoditas/{id}/satuan', [PotensiProduksiController::class, 'updateSatuanKomoditas'])
+            ->name('potensi-produksi.komoditas.satuan.update');
+        Route::resource('standar-kebutuhan', StandarKebutuhanController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::post('kebutuhan-komoditas/master', [KebutuhanKomoditasController::class, 'simpanMaster'])
             ->name('kebutuhan-komoditas.master');
         Route::post('kebutuhan-komoditas/kalkulasi', [KebutuhanKomoditasController::class, 'kalkulasi'])
@@ -140,16 +140,18 @@ Route::middleware('auth')->group(function () {
         Route::post('neraca-komoditas/{hasil}/ajukan-ke-gudang', [NeracaKomoditasController::class, 'ajukanKeGudang'])
             ->name('neraca-komoditas.ajukan-ke-gudang');
         Route::get('laporan', [LaporanM2Controller::class, 'index'])->name('laporan.index');
-        Route::resource('perbandingan-harga', PerbandinganHargaController::class);
+        Route::resource('perbandingan-harga', PerbandinganHargaController::class)->only(['index']);
         Route::get('rekomendasi-pengadaan', [PermintaanPengadaanController::class, 'index'])
             ->name('rekomendasi-pengadaan.index');
-        Route::get('permintaan-pengadaan/from-hasil/{hasil}', [PermintaanPengadaanController::class, 'fromHasil'])
-            ->name('permintaan-pengadaan.from-hasil');
         Route::post('permintaan-pengadaan/{id}/ajukan', [PermintaanPengadaanController::class, 'ajukan'])
             ->whereNumber('id')->name('permintaan-pengadaan.ajukan');
+        Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])
+            ->name('permintaan-antar-entitas.store');
+        Route::get('permintaan-pengadaan/from-hasil/{hasil}', [PermintaanPengadaanController::class, 'fromHasil'])
+            ->name('permintaan-pengadaan.from-hasil');
         Route::post('permintaan-pengadaan/{id}/draft', [PermintaanPengadaanController::class, 'kembalikanKeDraft'])
-            ->whereNumber('id')->name('permintaan-pengadaan.draft');
-        Route::resource('permintaan-pengadaan', PermintaanPengadaanController::class);
+            ->name('permintaan-pengadaan.draft');
+        Route::resource('permintaan-pengadaan', PermintaanPengadaanController::class)->only(['index', 'create', 'store', 'show']);
     });
 
     // ===== M4 â€” Gudang =====
@@ -157,10 +159,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [GudangDashboardController::class, 'index'])->name('index');
         Route::get('pencocokan-surplus-defisit', [PencocokanSurplusDefisitController::class, 'index'])
             ->name('pencocokan-surplus-defisit.index');
+        Route::get('permintaan-pengadaan', [GudangPermintaanPengadaanController::class, 'index'])
+            ->name('permintaan-pengadaan.index');
+        Route::get('permintaan-pengadaan/{id}', [GudangPermintaanPengadaanController::class, 'show'])
+            ->whereNumber('id')->name('permintaan-pengadaan.show');
         Route::patch('permintaan-pengadaan/{id}/status', [GudangPermintaanPengadaanController::class, 'updateStatus'])
             ->whereNumber('id')->name('permintaan-pengadaan.update-status');
-        Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])
-            ->name('permintaan-antar-entitas.store');
         Route::patch('permintaan-antar-entitas/{id}/status', [PermintaanAntarEntitasController::class, 'respond'])
             ->whereNumber('id')->name('permintaan-antar-entitas.respond');
         Route::patch('permintaan-antar-entitas/{id}/lempar', [PermintaanAntarEntitasController::class, 'dispatch'])
@@ -179,8 +183,6 @@ Route::middleware('auth')->group(function () {
 
     // ===== M5 Ã¢â‚¬â€ Pembelian =====
     Route::prefix('pembelian')->name('pembelian.')->middleware('peran:pembelian,admin_gudang')->group(function () {
-    Route::get('konsinyasi/create', [PembelianController::class, 'createKonsinyasi'])->name('konsinyasi.create');
-    Route::post('konsinyasi', [PembelianController::class, 'storeKonsinyasi'])->name('konsinyasi.store');
     Route::resource('pembelian', PembelianController::class);
     Route::get('pembelian/{pembelian}/invoice', [PembelianController::class, 'invoice'])
         ->name('pembelian.invoice');
@@ -217,8 +219,8 @@ Route::middleware('auth')->group(function () {
         Route::resource('retur', ReturPenjualanController::class);
     });
 
-    // ===== M7 — Konsinyasi Antar Desa =====
-    Route::prefix('konsinyasi')->name('konsinyasi.')->middleware('peran:admin_gudang')->group(function () {
+    // ===== M7 â€” Konsinyasi Antar Desa =====
+    Route::prefix('konsinyasi')->name('konsinyasi.')->group(function () {
         Route::get('pengiriman/{id}/posting', [PengirimanKonsinyasiController::class, 'postingPage'])
             ->name('pengiriman.posting-page');
         Route::post('pengiriman/{id}/posting', [PengirimanKonsinyasiController::class, 'posting'])

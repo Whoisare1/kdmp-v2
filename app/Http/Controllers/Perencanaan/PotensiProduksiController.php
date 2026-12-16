@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PotensiProduksiController extends Controller
 {
@@ -92,10 +94,7 @@ class PotensiProduksiController extends Controller
             ->when($kategori, fn ($q) => $q->where('kategori', $kategori))
             ->orderBy('nama')
             ->get();
-        $daftarSatuan = DB::table('satuan')->where('is_active', true)->pluck('kode_satuan')->toArray();
-        if (empty($daftarSatuan)) {
-            $daftarSatuan = ['KG', 'LTR', 'BUTIR', 'TON', 'IKAT'];
-        }
+        $daftarSatuan = $this->daftarSatuan();
 
         return view('perencanaan.potensi-produksi.index', [
             'items' => $items,
@@ -131,10 +130,31 @@ class PotensiProduksiController extends Controller
             'bulan' => ['required', 'integer', 'min:1', 'max:12'],
             'id_komoditas' => ['required', 'exists:komoditas,id'],
             'jumlah_produksi' => ['required', 'numeric', 'min:0'],
-            'satuan' => ['required', 'string', 'max:20'],
+            'satuan' => ['nullable', 'string', 'max:20'],
         ]);
 
         $idWilayah = $this->wilayahAktifId();
+        $komoditas = Komoditas::findOrFail((int) $validated['id_komoditas']);
+        $satuanBaku = $this->satuanBaku($komoditas);
+        $satuanDikirim = trim((string) ($validated['satuan'] ?? ''));
+
+        if ($satuanDikirim !== '' && $this->normalisasiSatuan($satuanDikirim) !== $this->normalisasiSatuan($satuanBaku)) {
+            throw ValidationException::withMessages([
+                'satuan' => "Produksi {$komoditas->nama} harus menggunakan satuan baku {$satuanBaku}.",
+            ]);
+        }
+
+        $recordSebelumnya = KetersediaanKomoditas::where('id_wilayah', $idWilayah)
+            ->where('id_komoditas', (int) $validated['id_komoditas'])
+            ->where('tahun', (int) $validated['tahun'])
+            ->where('bulan', (int) $validated['bulan'])
+            ->first();
+
+        if ($recordSebelumnya && $this->normalisasiSatuan($recordSebelumnya->satuan) !== $this->normalisasiSatuan($satuanBaku)) {
+            throw ValidationException::withMessages([
+                'satuan' => 'Catatan lama memiliki satuan berbeda. Periksa dan sesuaikan jumlah serta satuannya sebelum menyimpan ulang.',
+            ]);
+        }
 
         KetersediaanKomoditas::updateOrCreate(
             [
@@ -145,7 +165,7 @@ class PotensiProduksiController extends Controller
             ],
             [
                 'jumlah_produksi' => (float) $validated['jumlah_produksi'],
-                'satuan' => strtoupper(trim($validated['satuan'])),
+                'satuan' => $satuanBaku,
                 'created_at' => now(),
             ]
         );
@@ -167,20 +187,78 @@ class PotensiProduksiController extends Controller
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:150'],
             'kategori' => ['required', 'in:pertanian,perkebunan,peternakan,perikanan'],
+            'satuan_standar' => ['required', 'string', 'max:20', Rule::in($this->daftarSatuan())],
         ]);
 
         $nama = trim($validated['nama']);
+        $satuanBaku = strtoupper(trim($validated['satuan_standar']));
         $komoditas = Komoditas::firstOrCreate(
             ['nama' => $nama],
-            ['kategori' => $validated['kategori'], 'is_active' => true]
+            ['kategori' => $validated['kategori'], 'satuan_standar' => $satuanBaku, 'is_active' => true]
         );
+
+        if (trim((string) $komoditas->satuan_standar) === '') {
+            $satuanLamaBerbeda = KetersediaanKomoditas::where('id_komoditas', $komoditas->id)
+                ->pluck('satuan')
+                ->first(fn ($satuan) => $this->normalisasiSatuan($satuan) !== $this->normalisasiSatuan($satuanBaku));
+
+            if ($satuanLamaBerbeda !== null) {
+                throw ValidationException::withMessages([
+                    'satuan_standar' => "Catatan panen lama masih memakai satuan {$satuanLamaBerbeda}. Samakan catatan tersebut terlebih dahulu; jumlah tidak dikonversi otomatis.",
+                ]);
+            }
+
+            $komoditas->update(['satuan_standar' => $satuanBaku]);
+        }
+
+        if ($this->normalisasiSatuan($komoditas->satuan_standar) !== $this->normalisasiSatuan($satuanBaku)) {
+            throw ValidationException::withMessages([
+                'satuan_standar' => "Komoditas {$komoditas->nama} sudah menggunakan satuan baku {$komoditas->satuan_standar}.",
+            ]);
+        }
 
         return response()->json([
             'id' => $komoditas->id,
             'nama' => $komoditas->nama,
             'kategori' => $komoditas->kategori,
+            'satuan_standar' => $komoditas->satuan_standar,
             'created' => $komoditas->wasRecentlyCreated,
         ], $komoditas->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function updateSatuanKomoditas(Request $request, int|string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'satuan_standar' => ['required', 'string', 'max:20', Rule::in($this->daftarSatuan())],
+        ]);
+        $komoditas = Komoditas::findOrFail($id);
+        $satuanBaku = strtoupper(trim($validated['satuan_standar']));
+        $satuanSaatIni = $this->normalisasiSatuan($komoditas->satuan_standar);
+
+        if ($satuanSaatIni !== '' && $satuanSaatIni !== $this->normalisasiSatuan($satuanBaku)) {
+            throw ValidationException::withMessages([
+                'satuan_standar' => "Komoditas {$komoditas->nama} sudah memiliki satuan baku {$komoditas->satuan_standar}.",
+            ]);
+        }
+
+        $satuanLamaBerbeda = KetersediaanKomoditas::where('id_komoditas', $komoditas->id)
+            ->pluck('satuan')
+            ->first(fn ($satuan) => $this->normalisasiSatuan($satuan) !== $this->normalisasiSatuan($satuanBaku));
+
+        if ($satuanLamaBerbeda !== null) {
+            throw ValidationException::withMessages([
+                'satuan_standar' => "Catatan panen lama masih memakai satuan {$satuanLamaBerbeda}. Samakan catatan tersebut terlebih dahulu; jumlah tidak dikonversi otomatis.",
+            ]);
+        }
+
+        if ($satuanSaatIni === '') {
+            $komoditas->update(['satuan_standar' => $satuanBaku]);
+        }
+
+        return response()->json([
+            'id' => $komoditas->id,
+            'satuan_standar' => $komoditas->satuan_standar,
+        ]);
     }
 
     public function update(Request $request, int|string $id): RedirectResponse
@@ -194,9 +272,26 @@ class PotensiProduksiController extends Controller
             'kategori' => ['required', 'in:pertanian,perkebunan,peternakan,perikanan'],
         ]);
 
+        $satuanTersediaUntukRecord = array_merge(
+            $this->daftarSatuan(),
+            [$this->normalisasiSatuan($record->satuan)]
+        );
+        if (! in_array($this->normalisasiSatuan($validated['satuan']), $satuanTersediaUntukRecord, true)) {
+            throw ValidationException::withMessages([
+                'satuan' => 'Pilih satuan dari daftar satuan yang tersedia.',
+            ]);
+        }
+
+        $satuanBaku = $record->komoditas?->satuan_standar;
+        if ($satuanBaku && $this->normalisasiSatuan($validated['satuan']) !== $this->normalisasiSatuan($satuanBaku)) {
+            throw ValidationException::withMessages([
+                'satuan' => "Komoditas ini menggunakan satuan baku {$satuanBaku}. Sesuaikan jumlah secara manual jika perlu; sistem tidak melakukan konversi.",
+            ]);
+        }
+
         $record->update([
             'jumlah_produksi' => (float) $validated['jumlah_produksi'],
-            'satuan' => strtoupper(trim($validated['satuan'])),
+            'satuan' => $satuanBaku ?: strtoupper(trim($validated['satuan'])),
         ]);
         $record->komoditas()->update(['kategori' => $validated['kategori']]);
 
@@ -212,5 +307,36 @@ class PotensiProduksiController extends Controller
         $record->delete();
 
         return back()->with('status', "Catatan potensi panen {$namaKomoditas} berhasil dihapus.");
+    }
+
+    private function daftarSatuan(): array
+    {
+        $satuan = DB::table('satuan')
+            ->where('is_active', true)
+            ->pluck('kode_satuan')
+            ->map(fn ($kode) => strtoupper(trim((string) $kode)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return $satuan ?: ['KG', 'LTR', 'BUTIR', 'TON', 'IKAT'];
+    }
+
+    private function satuanBaku(Komoditas $komoditas): string
+    {
+        $satuanBaku = trim((string) $komoditas->satuan_standar);
+        if ($satuanBaku === '') {
+            throw ValidationException::withMessages([
+                'id_komoditas' => "Tetapkan satuan baku untuk komoditas {$komoditas->nama} sebelum mencatat hasil panen.",
+            ]);
+        }
+
+        return $satuanBaku;
+    }
+
+    private function normalisasiSatuan(?string $satuan): string
+    {
+        return strtoupper(trim((string) $satuan));
     }
 }

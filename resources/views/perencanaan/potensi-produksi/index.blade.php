@@ -186,12 +186,24 @@
                             @php
                                 $komoditas = $catatanKomoditas->first()->komoditas;
                                 $totalProduksiKomoditas = $catatanKomoditas->sum('jumlah_produksi');
-                                $satuanKomoditas = $catatanKomoditas->first()->satuan;
+                                $satuanBakuKomoditas = $komoditas?->satuan_standar;
+                                $satuanKomoditas = $satuanBakuKomoditas ?: $catatanKomoditas->first()->satuan;
+                                $satuanTidakKonsisten = $catatanKomoditas->contains(
+                                    fn ($catatan) => strtoupper(trim($catatan->satuan)) !== strtoupper(trim((string) $satuanKomoditas))
+                                );
                             @endphp
                             <details class="rounded-sm border border-paper-200 bg-paper-50">
                                 <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2">
                                     <span class="font-medium text-ink-900">{{ $komoditas?->nama ?? 'Komoditas' }}</span>
-                                    <span class="text-xs text-ink-600">{{ $catatanKomoditas->count() }} catatan · Total {{ number_format((float) $totalProduksiKomoditas, 2, ',', '.') }} {{ $satuanKomoditas }} <span aria-hidden="true">⌄</span></span>
+                                    <span class="text-xs text-ink-600">
+                                        {{ $catatanKomoditas->count() }} catatan ·
+                                        @if ($satuanTidakKonsisten)
+                                            Total tidak ditampilkan: satuan catatan belum konsisten
+                                        @else
+                                            Total {{ number_format((float) $totalProduksiKomoditas, 2, ',', '.') }} {{ $satuanKomoditas }}
+                                        @endif
+                                        · Satuan baku: {{ $satuanBakuKomoditas ?: 'belum ditetapkan' }} <span aria-hidden="true">⌄</span>
+                                    </span>
                                 </summary>
 
                                 <div class="overflow-x-auto border-t border-paper-200">
@@ -222,7 +234,7 @@
                                                         @else
                                                             <div class="inline-flex items-center gap-1">
                                                                 <button type="button"
-                                                                        onclick="openEditModal({{ $item->id }}, '{{ addslashes($item->komoditas?->nama ?? '') }}', '{{ $item->komoditas?->kategori ?? 'pertanian' }}', {{ $item->bulan }}, {{ (float) $item->jumlah_produksi }}, '{{ $item->satuan }}')"
+                                                                        onclick="openEditModal({{ $item->id }}, '{{ addslashes($item->komoditas?->nama ?? '') }}', '{{ $item->komoditas?->kategori ?? 'pertanian' }}', {{ $item->bulan }}, {{ (float) $item->jumlah_produksi }}, '{{ $item->satuan }}', '{{ $item->komoditas?->satuan_standar ?? '' }}')"
                                                                         class="rounded-sm border border-paper-300 px-2 py-1 font-medium text-ink-700 hover:border-merah-400 hover:text-merah-600">
                                                                     Ubah
                                                                 </button>
@@ -292,10 +304,10 @@
 
                 <div>
                     <label class="block font-mono text-xs text-ink-700">Komoditas:</label>
-                    <select id="potensi-komoditas" name="id_komoditas" required class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium focus:border-merah-400 focus:outline-none">
+                    <select id="potensi-komoditas" name="id_komoditas" required onchange="updateSatuanKomoditas()" class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium focus:border-merah-400 focus:outline-none">
                         <option value="">-- Pilih Komoditas --</option>
                         @foreach ($daftarKomoditas as $k)
-                            <option value="{{ $k->id }}">{{ $k->nama }} ({{ $k->kategori }})</option>
+                            <option value="{{ $k->id }}" data-satuan="{{ $k->satuan_standar }}">{{ $k->nama }} ({{ $k->kategori }}){{ $k->satuan_standar ? ' — ' . $k->satuan_standar : ' — satuan baku belum ditetapkan' }}</option>
                         @endforeach
                     </select>
                     <button type="button" onclick="openKomoditasBaru()" class="mt-2 text-xs font-semibold text-merah-600 hover:underline">
@@ -312,10 +324,40 @@
                                 <option value="perikanan">Perikanan</option>
                             </select>
                         </div>
+                        <div class="mt-2">
+                            <label for="komoditas-baru-satuan" class="block text-xs text-ink-700">Satuan baku komoditas:</label>
+                            <select id="komoditas-baru-satuan" class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-50 px-2 py-2 text-xs">
+                                <option value="">-- Pilih satuan baku --</option>
+                                @foreach ($daftarSatuan as $sat)
+                                    <option value="{{ $sat }}">{{ $sat }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                         <button type="button" onclick="simpanKomoditasBaru()" class="mt-2 rounded-sm bg-sawah-600 px-3 py-2 text-xs font-semibold text-paper-50">
                             Simpan &amp; Pilih Komoditas
                         </button>
                         <p id="komoditas-baru-error" class="mt-2 hidden text-xs text-merah-600"></p>
+                    </div>
+                </div>
+
+                <div class="rounded-sm border border-paper-200 bg-paper-100/60 p-3">
+                    <p id="potensi-satuan-keterangan" class="text-xs text-ink-700">Pilih komoditas untuk melihat satuan bakunya.</p>
+                    <input type="hidden" name="satuan" id="potensi-satuan-value">
+                    <div id="atur-satuan-baku" class="mt-2 hidden">
+                        <label for="set-satuan-baku" class="block text-xs text-ink-700">Komoditas lama belum memiliki satuan baku:</label>
+                        <div class="mt-1 flex flex-wrap gap-2">
+                            <select id="set-satuan-baku" class="rounded-sm border border-paper-300 bg-paper-50 px-2 py-2 text-xs">
+                                <option value="">-- Pilih satuan baku --</option>
+                                @foreach ($daftarSatuan as $sat)
+                                    <option value="{{ $sat }}">{{ $sat }}</option>
+                                @endforeach
+                            </select>
+                            <button type="button" onclick="tetapkanSatuanBaku()" class="rounded-sm border border-paper-300 px-3 py-2 text-xs font-semibold text-ink-700 hover:border-merah-400">
+                                Tetapkan Satuan Baku
+                            </button>
+                        </div>
+                        <p id="satuan-baku-error" class="mt-2 hidden text-xs text-merah-600"></p>
+                        <p class="mt-2 text-[11px] text-ink-600">Satuan hanya dapat ditetapkan jika catatan lama sudah memakai satuan tersebut. Jumlah tidak dikonversi otomatis.</p>
                     </div>
                 </div>
 
@@ -327,12 +369,10 @@
                     </div>
 
                     <div>
-                        <label class="block font-mono text-xs text-ink-700">Satuan:</label>
-                        <select name="satuan" required class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium focus:border-merah-400 focus:outline-none">
-                            @foreach ($daftarSatuan as $sat)
-                                <option value="{{ $sat }}">{{ $sat }}</option>
-                            @endforeach
-                        </select>
+                        <label class="block font-mono text-xs text-ink-700">Satuan baku:</label>
+                        <div class="mt-1 rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 text-xs font-medium text-ink-700">
+                            Ditentukan oleh komoditas yang dipilih
+                        </div>
                     </div>
                 </div>
 
@@ -341,7 +381,7 @@
                             class="rounded-sm border border-paper-300 px-4 py-2 text-xs font-medium text-ink-700 hover:bg-paper-100">
                         Batal
                     </button>
-                    <button type="submit"
+                    <button id="btn-simpan-produksi" type="submit"
                             class="rounded-sm bg-merah-500 px-5 py-2 text-xs font-semibold text-paper-50 shadow-xs hover:bg-merah-600">
                         Simpan Data
                     </button>
@@ -388,8 +428,13 @@
 
                 <div>
                     <label class="block font-mono text-xs text-ink-700">Satuan:</label>
-                    <input type="text" name="satuan" id="edit-satuan" required
-                           class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-50 px-3 py-2 font-mono text-xs uppercase focus:border-merah-400 focus:outline-none">
+                    <select name="satuan" id="edit-satuan" required
+                            class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-100 px-3 py-2 font-mono text-xs uppercase focus:border-merah-400 focus:outline-none">
+                        @foreach ($daftarSatuan as $sat)
+                            <option value="{{ $sat }}">{{ $sat }}</option>
+                        @endforeach
+                    </select>
+                    <p id="edit-satuan-info" class="mt-1 text-[11px] text-ink-600">Jika satuan diubah, sesuaikan jumlah secara manual. Sistem tidak mengonversi jumlah.</p>
                 </div>
 
                 <div class="flex items-center justify-end gap-2 border-t border-paper-200 pt-3">
@@ -410,6 +455,7 @@
     <script>
         function openTambahModal() {
             document.getElementById('modal-tambah').classList.remove('hidden');
+            updateSatuanKomoditas();
         }
 
         function openKomoditasBaru() {
@@ -420,10 +466,16 @@
         async function simpanKomoditasBaru() {
             const nama = document.getElementById('komoditas-baru-nama').value.trim();
             const kategori = document.getElementById('komoditas-baru-kategori').value;
+            const satuanStandar = document.getElementById('komoditas-baru-satuan').value;
             const error = document.getElementById('komoditas-baru-error');
             error.classList.add('hidden');
             if (!nama) {
                 error.textContent = 'Nama komoditas wajib diisi.';
+                error.classList.remove('hidden');
+                return;
+            }
+            if (!satuanStandar) {
+                error.textContent = 'Satuan baku wajib dipilih.';
                 error.classList.remove('hidden');
                 return;
             }
@@ -435,11 +487,11 @@
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
                 },
-                body: JSON.stringify({ nama, kategori })
+                body: JSON.stringify({ nama, kategori, satuan_standar: satuanStandar })
             });
             const data = await response.json();
             if (!response.ok) {
-                error.textContent = data.message || 'Komoditas gagal disimpan.';
+                error.textContent = data.errors?.satuan_standar?.[0] || data.message || 'Komoditas gagal disimpan.';
                 error.classList.remove('hidden');
                 return;
             }
@@ -447,15 +499,81 @@
             const select = document.getElementById('potensi-komoditas');
             let option = Array.from(select.options).find(item => item.value === String(data.id));
             if (!option) {
-                option = new Option(`${data.nama} (${data.kategori})`, data.id);
+                option = new Option(`${data.nama} (${data.kategori}) — ${data.satuan_standar}`, data.id);
                 select.add(option);
             }
+            option.dataset.satuan = data.satuan_standar;
             select.value = data.id;
+            updateSatuanKomoditas();
             document.getElementById('komoditas-baru').classList.add('hidden');
             document.getElementById('komoditas-baru-nama').value = '';
+            document.getElementById('komoditas-baru-satuan').value = '';
         }
 
-        function openEditModal(id, namaKomoditas, kategori, bulan, jumlah, satuan) {
+        function updateSatuanKomoditas() {
+            const select = document.getElementById('potensi-komoditas');
+            const option = select.options[select.selectedIndex];
+            const satuan = option?.dataset.satuan || '';
+            const keterangan = document.getElementById('potensi-satuan-keterangan');
+            const inputSatuan = document.getElementById('potensi-satuan-value');
+            const panelAtur = document.getElementById('atur-satuan-baku');
+            const tombolSimpan = document.getElementById('btn-simpan-produksi');
+
+            inputSatuan.value = satuan;
+            if (satuan) {
+                const labelKomoditas = option.textContent.replace(/ — .*/, '');
+                option.textContent = `${labelKomoditas} — ${satuan}`;
+                keterangan.textContent = 'Satuan baku komoditas: ' + satuan;
+                panelAtur.classList.add('hidden');
+                tombolSimpan.disabled = false;
+                tombolSimpan.classList.remove('opacity-50', 'cursor-not-allowed');
+                return;
+            }
+
+            keterangan.textContent = option?.value
+                ? 'Satuan baku komoditas ini belum ditetapkan.'
+                : 'Pilih komoditas untuk melihat satuan bakunya.';
+            panelAtur.classList.toggle('hidden', !option?.value);
+            tombolSimpan.disabled = true;
+            tombolSimpan.classList.add('opacity-50', 'cursor-not-allowed');
+        }
+
+        async function tetapkanSatuanBaku() {
+            const selectKomoditas = document.getElementById('potensi-komoditas');
+            const satuanStandar = document.getElementById('set-satuan-baku').value;
+            const error = document.getElementById('satuan-baku-error');
+            error.classList.add('hidden');
+
+            if (!selectKomoditas.value || !satuanStandar) {
+                error.textContent = 'Pilih komoditas dan satuan baku terlebih dahulu.';
+                error.classList.remove('hidden');
+                return;
+            }
+
+            const response = await fetch(`{{ url('perencanaan/potensi-produksi/komoditas') }}/${selectKomoditas.value}/satuan`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: JSON.stringify({ satuan_standar: satuanStandar })
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                error.textContent = data.errors?.satuan_standar?.[0] || data.message || 'Satuan baku gagal ditetapkan.';
+                error.classList.remove('hidden');
+                return;
+            }
+
+            const option = selectKomoditas.options[selectKomoditas.selectedIndex];
+            option.dataset.satuan = data.satuan_standar;
+            option.textContent = option.textContent.replace(/ — .*/, '') + ' — ' + data.satuan_standar;
+            document.getElementById('set-satuan-baku').value = '';
+            updateSatuanKomoditas();
+        }
+
+        function openEditModal(id, namaKomoditas, kategori, bulan, jumlah, satuan, satuanBaku) {
             const form = document.getElementById('form-edit');
             form.action = "{{ url('perencanaan/potensi-produksi') }}/" + id;
             const namaBulanMap = {
@@ -466,7 +584,15 @@
             document.getElementById('edit-nama-komoditas').value = namaKomoditas + ' (' + (namaBulanMap[bulan] || 'Bulan ' + bulan) + ')';
             document.getElementById('edit-kategori').value = kategori;
             document.getElementById('edit-jumlah-produksi').value = jumlah;
-            document.getElementById('edit-satuan').value = satuan;
+            const editSatuan = document.getElementById('edit-satuan');
+            const normalizedSatuan = String(satuan || '').toUpperCase();
+            if (!Array.from(editSatuan.options).some(option => option.value === normalizedSatuan)) {
+                editSatuan.add(new Option(normalizedSatuan, normalizedSatuan));
+            }
+            editSatuan.value = normalizedSatuan;
+            document.getElementById('edit-satuan-info').textContent = satuanBaku
+                ? 'Satuan baku komoditas: ' + satuanBaku + '. Jika jumlah dicatat dalam satuan lain, sesuaikan jumlah secara manual.'
+                : 'Satuan baku komoditas belum ditetapkan. Perubahan satuan tidak mengubah jumlah.';
             document.getElementById('modal-edit').classList.remove('hidden');
         }
     </script>

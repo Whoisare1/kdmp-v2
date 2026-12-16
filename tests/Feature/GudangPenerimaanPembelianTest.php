@@ -12,7 +12,7 @@ class GudangPenerimaanPembelianTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_grn_terkait_po_mencatat_stok_tanpa_membuat_antrean_jurnal(): void
+    public function test_grn_terkait_po_mencatat_stok_dan_mengantrekan_integrasi_keuangan(): void
     {
         $suffix = strtoupper(bin2hex(random_bytes(4)));
         $idWilayah = DB::table('wilayah')->insertGetId([
@@ -38,6 +38,14 @@ class GudangPenerimaanPembelianTest extends TestCase
             'email' => 'grn-'.$suffix.'@example.test',
             'password' => 'password',
             'is_active' => true,
+        ]);
+        DB::table('peran')->updateOrInsert(
+            ['kode' => 'admin_gudang'],
+            ['nama' => 'Admin Gudang'],
+        );
+        DB::table('pengguna_peran')->insert([
+            'id_pengguna' => $pengguna->id,
+            'id_peran' => DB::table('peran')->where('kode', 'admin_gudang')->value('id_peran'),
         ]);
         $idGudang = DB::table('gudang')->insertGetId([
             'id_entitas' => $idEntitas,
@@ -65,17 +73,6 @@ class GudangPenerimaanPembelianTest extends TestCase
             'updated_at' => now(),
         ]);
         $kodeAkun = 'G'.$suffix;
-        DB::table('master_coa')->insert([
-            'kode_anak' => $kodeAkun,
-            'nama_rekening' => 'Akun GRN '.$suffix,
-            'posisi_normal' => 'D',
-            'is_transaction' => 'T',
-            'kelompok' => 'Aktiva',
-            'is_kontra' => false,
-            'level' => 3,
-            'urutan_laporan' => 1,
-            'is_active' => true,
-        ]);
         $idUnitUsaha = DB::table('master_unit_usaha')->insertGetId([
             'kode_unit_usaha' => 'U'.$suffix,
             'nama_unit_usaha' => 'Unit GRN '.$suffix,
@@ -106,6 +103,8 @@ class GudangPenerimaanPembelianTest extends TestCase
             'total_pembelian' => 50,
             'status' => 'disetujui',
             'status_posting' => 'F',
+            // Pembelian sudah memiliki jurnal pada database akuntansi tenant.
+            'id_jurnal' => 1,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -152,12 +151,14 @@ class GudangPenerimaanPembelianTest extends TestCase
         ]);
 
         if (Schema::hasTable('antrean_jurnal_gudang')) {
-            $this->assertDatabaseMissing('antrean_jurnal_gudang', [
+            $this->assertDatabaseHas('antrean_jurnal_gudang', [
                 'id_entitas' => $idEntitas,
                 'ref_tipe' => 'PENERIMAAN',
                 'ref_id' => DB::table('penerimaan_barang')
                     ->where('kode_penerimaan', 'GRN-'.$suffix)
                     ->value('id_penerimaan'),
+                'status' => 'MENUNGGU',
+                'id_jurnal' => null,
             ]);
         }
     }
