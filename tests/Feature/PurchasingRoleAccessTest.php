@@ -92,12 +92,10 @@ class PurchasingRoleAccessTest extends TestCase
 
     private function createUserWithRole(string $role): Pengguna
     {
-        DB::table('peran')->updateOrInsert(
-            ['kode' => $role],
-            ['nama' => ucfirst($role)],
-        );
-        $roleId = DB::table('peran')->where('kode', $role)->value('id_peran');
-
+        $roleId = DB::table('peran')->insertGetId([
+            'kode' => $role,
+            'nama' => ucfirst($role),
+        ]);
         $user = Pengguna::create([
             'nama' => 'Admin ' . ucfirst($role),
             'email' => uniqid($role . '-', true) . '@test.local',

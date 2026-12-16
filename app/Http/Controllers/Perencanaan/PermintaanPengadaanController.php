@@ -9,11 +9,11 @@ use App\Models\Master\Barang;
 use App\Models\Master\Gudang;
 use App\Models\Master\Komoditas;
 use App\Models\Master\UnitUsaha;
+use App\Models\Pengguna;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\PermintaanPengadaan;
-use App\Models\Perencanaan\RekomendasiPengadaanDesa;
+use App\Notifications\AppNotification;
 use App\Rules\TenantOwnershipRule;
-use App\Services\Perencanaan\NotifikasiPermintaanPengadaanService;
 use App\Services\Perencanaan\PerbandinganHargaService;
 use App\Support\Perencanaan\PeriodeKalkulasi;
 use Illuminate\Http\RedirectResponse;
@@ -50,7 +50,6 @@ class PermintaanPengadaanController extends ModuleCrudController
         $hasilWilayahSendiri = HasilKalkulasi::query()
             ->with(['komoditas', 'wilayah'])
             ->whereIn('status_surplus_defisit', ['defisit', 'surplus'])
-            ->whereIn('status', ['disetujui', 'resmi'])
             ->where('id_wilayah', $idWilayah)
             ->whereRaw(
                 'hasil_kalkulasi.versi = (SELECT MAX(h2.versi) FROM hasil_kalkulasi h2 WHERE h2.id_wilayah = hasil_kalkulasi.id_wilayah AND h2.id_komoditas = hasil_kalkulasi.id_komoditas AND h2.tahun = hasil_kalkulasi.tahun AND h2.bulan = hasil_kalkulasi.bulan)'
@@ -64,7 +63,6 @@ class PermintaanPengadaanController extends ModuleCrudController
                 ->with(['wilayah', 'komoditas'])
                 ->where('id_wilayah', '!=', $idWilayah)
                 ->whereIn('status_surplus_defisit', ['defisit', 'surplus'])
-                ->whereIn('status', ['disetujui', 'resmi'])
                 ->whereIn('id_komoditas', $hasilWilayahSendiri->pluck('id_komoditas')->unique())
                 ->whereIn('tahun', $hasilWilayahSendiri->pluck('tahun')->unique())
                 ->whereIn('bulan', $hasilWilayahSendiri->pluck('bulan')->unique())
@@ -74,7 +72,7 @@ class PermintaanPengadaanController extends ModuleCrudController
                         ->where('is_active', true)
                         ->where('status', 'APPROVED')))
                 ->whereRaw(
-                            'hasil_kalkulasi.versi = (SELECT MAX(h2.versi) FROM hasil_kalkulasi h2 WHERE h2.id_wilayah = hasil_kalkulasi.id_wilayah AND h2.id_komoditas = hasil_kalkulasi.id_komoditas AND h2.tahun = hasil_kalkulasi.tahun AND h2.bulan = hasil_kalkulasi.bulan)'
+                    'hasil_kalkulasi.versi = (SELECT MAX(h2.versi) FROM hasil_kalkulasi h2 WHERE h2.id_wilayah = hasil_kalkulasi.id_wilayah AND h2.id_komoditas = hasil_kalkulasi.id_komoditas AND h2.tahun = hasil_kalkulasi.tahun AND h2.bulan = hasil_kalkulasi.bulan)'
                 )
                 ->get()
                 ->groupBy(fn (HasilKalkulasi $hasil): string => implode('|', [
@@ -100,25 +98,11 @@ class PermintaanPengadaanController extends ModuleCrudController
                 )->values(),
             ];
         });
-        $rekomendasiTerkini = collect();
-        if ($calonPerencanaan->isNotEmpty()) {
-            $rekomendasiTerkini = RekomendasiPengadaanDesa::query()
-                ->where(function ($query) use ($calonPerencanaan): void {
-                    $idHasilSendiri = $calonPerencanaan->pluck('hasil')->map->id_hasil;
-                    $query->whereIn('id_hasil_defisit', $idHasilSendiri)
-                        ->orWhereIn('id_hasil_surplus', $idHasilSendiri);
-                })
-                ->latest('id_rekomendasi')
-                ->get()
-                ->unique(fn (RekomendasiPengadaanDesa $item): string => $item->id_hasil_defisit.'|'.$item->id_hasil_surplus)
-                ->keyBy(fn (RekomendasiPengadaanDesa $item): string => $item->id_hasil_defisit.'|'.$item->id_hasil_surplus);
-        }
         $permintaanTerkini = collect();
         if ($calonPerencanaan->isNotEmpty()) {
-            $idHasilSendiri = $calonPerencanaan->pluck('hasil')
-                ->map(fn (HasilKalkulasi $hasil): int => (int) $hasil->id_hasil)
-                ->unique()
-                ->values();
+            $idHasilSendiri = $calonPerencanaan->pluck('hasil')->map(
+                fn (HasilKalkulasi $hasil): int => (int) $hasil->id_hasil
+            )->unique()->values();
             $permintaanTerkini = PermintaanAntarEntitas::query()
                 ->where(function ($query) use ($idHasilSendiri): void {
                     $query->whereIn('id_hasil_pengaju', $idHasilSendiri)
@@ -169,9 +153,8 @@ class PermintaanPengadaanController extends ModuleCrudController
             });
 
         return view('perencanaan.permintaan-pengadaan.index', [
-            'title' => 'Perencanaan Pengadaan',
+            'title' => 'Rekomendasi Pengadaan Desa',
             'calonPerencanaanSektor' => $calonPerencanaanSektor,
-            'rekomendasiTerkini' => $rekomendasiTerkini,
             'permintaanTerkini' => $permintaanTerkini,
             'permintaanPengadaan' => PermintaanPengadaan::query()
                 ->with(['detail.barang', 'gudang'])
@@ -179,7 +162,6 @@ class PermintaanPengadaanController extends ModuleCrudController
                 ->latest('id_permintaan')
                 ->limit(10)
                 ->get(),
-            'entitasId' => $entitasId,
             'wilayahAktif' => $hasilWilayahSendiri->first()?->wilayah,
         ]);
     }
@@ -218,7 +200,7 @@ class PermintaanPengadaanController extends ModuleCrudController
             }
 
             $item->update(['status' => 'diajukan']);
-            app(NotifikasiPermintaanPengadaanService::class)->kirimKeGudang($item);
+            $this->kirimNotifikasiKeGudang($item);
         });
 
         return redirect()->route($this->routeBase.'.show', $id)
@@ -371,7 +353,7 @@ class PermintaanPengadaanController extends ModuleCrudController
         $harga = $comparison['lowest'] ?? 0;
         $total = $jumlah * $harga;
 
-        $aksi = $validated['aksi'];
+        $aksi = $validated['aksi'] ?? 'draft';
         $permintaan = DB::transaction(function () use ($validated, $entitasId, $hasil, $barang, $gudang, $jumlah, $harga, $total, $unitUsahaId, $aksi): PermintaanPengadaan {
             $pr = PermintaanPengadaan::create([
                 'id_entitas' => $entitasId,
@@ -395,7 +377,7 @@ class PermintaanPengadaanController extends ModuleCrudController
             ]);
 
             if ($aksi === 'ajukan') {
-                app(NotifikasiPermintaanPengadaanService::class)->kirimKeGudang($pr);
+                $this->kirimNotifikasiKeGudang($pr);
             }
 
             return $pr;
@@ -406,6 +388,34 @@ class PermintaanPengadaanController extends ModuleCrudController
             : 'Draft PR berhasil disimpan.';
 
         return redirect()->route($this->routeBase.'.show', $permintaan->id_permintaan)->with('status', $statusMsg);
+    }
+
+    private function kirimNotifikasiKeGudang(PermintaanPengadaan $permintaan): void
+    {
+        $penerima = Pengguna::query()
+            ->where('id_entitas', $permintaan->id_entitas)
+            ->where('is_active', true)
+            ->whereHas('peran', fn ($query) => $query->whereIn('kode', ['admin_gudang', 'manajer']))
+            ->get();
+
+        if ($penerima->isEmpty()) {
+            throw ValidationException::withMessages([
+                'status' => 'Tidak ada petugas Gudang aktif pada entitas ini untuk menerima pengajuan PR.',
+            ]);
+        }
+
+        $notifikasi = new AppNotification(
+            title: "PR {$permintaan->kode_permintaan} menunggu tinjauan Gudang",
+            message: 'Perencanaan mengajukan permintaan pengadaan. Periksa stok dan tindak lanjuti PR ini.',
+            url: route('gudang.pencocokan-surplus-defisit.index').'#permintaan-pengadaan',
+            data: [
+                'type' => 'permintaan_pengadaan_diajukan',
+                'id_entitas' => (int) $permintaan->id_entitas,
+                'id_permintaan' => (int) $permintaan->id_permintaan,
+            ],
+        );
+
+        $penerima->each(fn (Pengguna $pengguna) => $pengguna->notify($notifikasi));
     }
 
     private function assertHasilBisaDiproses(HasilKalkulasi $hasil): void

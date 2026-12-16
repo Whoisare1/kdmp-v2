@@ -314,13 +314,8 @@ class NotifikasiGudangDanKonsinyasiTest extends TestCase
             'created_at' => now(),
         ]);
 
-        $manajer = $this->buatPengguna(
-            $this->idEntitasPemilik,
-            'manajer-notif-'.bin2hex(random_bytes(3)).'@example.test',
-            'manajer',
-        );
-        $this->actingAs($manajer)
-            ->post(route('perencanaan.permintaan-antar-entitas.store'), [
+        $this->actingAs($this->penggunaPemilik)
+            ->post(route('gudang.permintaan-antar-entitas.store'), [
                 'id_hasil_pengaju' => $idHasilPemilik,
                 'id_hasil_penerima' => $idHasilPenerima,
             ])
@@ -332,9 +327,9 @@ class NotifikasiGudangDanKonsinyasiTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame('gudang_permintaan_masuk', $this->penggunaPenerima->notifications()->first()?->data['type']);
-        $this->assertSame('gudang_permintaan_masuk', $this->penggunaPemilik->notifications()->first()?->data['type']);
-        $this->assertNull($permintaan->id_persetujuan_pengaju);
-        $this->assertNull($permintaan->tgl_persetujuan_pengaju);
+
+        $this->assertSame($this->penggunaPemilik->id, (int) $permintaan->id_persetujuan_pengaju);
+        $this->assertNotNull($permintaan->tgl_persetujuan_pengaju);
 
         $this->actingAs($this->penggunaPenerima)
             ->patch(route('gudang.permintaan-antar-entitas.respond', $permintaan->id_permintaan_gudang), [
@@ -342,16 +337,8 @@ class NotifikasiGudangDanKonsinyasiTest extends TestCase
             ])
             ->assertRedirect();
 
-        $this->assertSame('terkirim', $permintaan->fresh()->status);
-        $this->actingAs($this->penggunaPemilik)
-            ->patch(route('gudang.permintaan-antar-entitas.respond', $permintaan->id_permintaan_gudang), [
-                'status' => 'disetujui',
-            ])
-            ->assertRedirect();
-
-        $this->assertSame('disetujui', $permintaan->fresh()->status);
         $this->assertTrue(
-            $this->penggunaPenerima->notifications()->get()->pluck('data.type')->contains('gudang_permintaan_disetujui')
+            $this->penggunaPemilik->notifications()->get()->pluck('data.type')->contains('gudang_permintaan_disetujui')
         );
 
         $kasirPenjual = $this->buatPengguna($this->idEntitasPemilik, 'kasir-notif-'.bin2hex(random_bytes(3)).'@example.test', 'kasir');

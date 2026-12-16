@@ -52,11 +52,6 @@
                 @endif
             </div>
         @endif
-        @if ($item->status === 'disetujui')
-            <div class="rounded-sm border border-sawah-200 bg-sawah-50 p-4 text-sm text-sawah-900">
-                PR telah disetujui Gudang dan dapat dipilih oleh petugas Pembelian. Transaksi tetap dibuat secara terpisah di modul Pembelian.
-            </div>
-        @endif
 
         @if ($item->status === 'disetujui')
             <div class="rounded-sm border border-sawah-200 bg-sawah-50 p-4 text-sm text-sawah-900">
