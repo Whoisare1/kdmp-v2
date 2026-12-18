@@ -15,15 +15,40 @@
                 <span class="font-semibold">Gagal:</span> {{ session('error') }}
             </div>
         @endif
+        @if ($errors->any())
+            <div class="rounded-sm border border-merah-400/50 bg-merah-50 px-4 py-3 text-sm text-merah-800">
+                <span class="font-semibold">Pengajuan belum terkirim:</span>
+                <ul class="mt-1 list-inside list-disc">
+                    @foreach ($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
         <div>
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan Pengadaan</p>
             <h1 class="mt-1 font-display text-2xl font-semibold text-ink-900">Rekomendasi Pengadaan Desa</h1>
         </div>
-        <section class="rounded-sm border border-paper-300 bg-paper-50 p-4">
-            <h2 class="font-display text-lg font-semibold text-ink-900">Permintaan Pengadaan (PR) Terbaru</h2>
-            @if ($permintaanPengadaan->isEmpty())
-                <p class="mt-2 text-sm text-ink-600">Belum ada PR pada entitas ini.</p>
+        <details class="rounded-sm border border-paper-300 bg-paper-50" open>
+            <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-display text-lg font-semibold text-ink-900">
+                <span>Permintaan Pengadaan Terbaru</span>
+                <span class="text-xs font-normal text-ink-600">{{ $permintaanPengadaan->count() }} PR · buka/tutup</span>
+            </summary>
+            <div class="border-t border-paper-300 p-4">
+            @if ($permintaanPengadaan->isEmpty() && $notifikasiPengadaan->isEmpty())
+                <p class="text-sm text-ink-600">Belum ada PR atau informasi pengadaan terbaru.</p>
             @else
+                @if ($notifikasiPengadaan->isNotEmpty())
+                    <div class="mb-3 space-y-2">
+                        @foreach ($notifikasiPengadaan as $notifikasi)
+                            <a href="{{ $notifikasi->data['url'] ?? route('notifications.index') }}" class="block rounded-sm border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 hover:bg-amber-100">
+                                <span class="font-semibold">{{ $notifikasi->data['title'] ?? 'Informasi Gudang' }}</span>
+                                <span class="block text-xs">{{ $notifikasi->data['message'] ?? '' }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+            @if ($permintaanPengadaan->isNotEmpty())
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="border-b border-paper-300 text-xs text-ink-600">
@@ -51,12 +76,14 @@
                     </table>
                 </div>
             @endif
-        </section>
+            @endif
+            </div>
+        </details>
         <section class="space-y-4">
             <div>
-                <h2 class="font-display text-xl font-semibold text-ink-900">Rekomendasi Surplus dan Defisit Antar-Desa</h2>
-                <p class="mt-1 text-sm text-ink-600">Setiap komoditas surplus atau defisit di desa Anda dapat dicocokkan dengan hasil berlawanan dari desa lain pada periode yang sama.</p>
-                <p class="mt-1 text-xs text-ink-600">Pilih desa pasangan untuk mengirim permintaan pencocokan ke Gudang. Kedua entitas harus menyetujui sebelum Gudang melempar rekomendasi ke Penjualan atau Pembelian. Tidak ada PR atau transaksi yang dibuat otomatis.</p>
+                <h2 class="font-display text-xl font-semibold text-ink-900">Perencanaan Pengadaan Antar-Desa</h2>
+                <p class="mt-1 text-sm text-ink-600">Setiap komoditas surplus atau defisit di desa Anda dapat direkomendasikan ke semua desa yang memiliki kebutuhan berlawanan pada periode yang sama.</p>
+                <p class="mt-1 text-xs text-ink-600">Sistem mengirim penawaran ke desa-desa yang cocok. Desa pertama yang menyetujui menjadi pasangan terpilih; permintaan lain otomatis ditutup. Gudang tetap harus menyetujui sebelum rekomendasi diteruskan.</p>
             </div>
             @if ($calonPerencanaanSektor->isEmpty())
                 <div class="rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -159,7 +186,15 @@
                                                     </div>
 
                                                     @if ($calonBelumDiajukan->isNotEmpty())
-                                                        <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.store') }}" class="flex flex-wrap items-end gap-2">
+                                                        <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.broadcast') }}" class="flex flex-wrap items-end gap-2">
+                                                            @csrf
+                                                            <input type="hidden" name="id_hasil" value="{{ $hasil->id_hasil }}">
+                                                            <button type="submit" class="rounded-sm bg-sawah-700 px-4 py-2 font-semibold text-white shadow-sm hover:bg-sawah-800 focus:outline-none focus:ring-2 focus:ring-sawah-500 focus:ring-offset-2">
+                                                                Kirim ke semua desa yang cocok
+                                                            </button>
+                                                            <span class="text-[11px] text-ink-600">Desa pertama yang menyetujui akan dipilih otomatis.</span>
+                                                        </form>
+                                                        <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.ajukan-ke-gudang') }}" class="flex flex-wrap items-end gap-2">
                                                             @csrf
                                                             <input type="hidden" name="id_hasil_pengaju" value="{{ $hasil->id_hasil }}">
                                                             <label for="pasangan-{{ $hasil->id_hasil }}" class="grid gap-1 text-[11px] font-medium text-ink-700">

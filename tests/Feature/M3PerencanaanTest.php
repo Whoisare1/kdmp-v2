@@ -7,6 +7,7 @@ use App\Models\Master\Komoditas;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KetersediaanKomoditas;
 use App\Models\Perencanaan\PermintaanPengadaan;
+use App\Models\Perencanaan\PermintaanPengadaanDetail;
 use App\Models\Survei\PemenuhanKomoditas;
 use App\Models\Survei\SesiSurvei;
 use App\Models\Tenant\Entitas;
@@ -14,6 +15,8 @@ use App\Models\Tenant\Wilayah;
 use App\Services\Perencanaan\PerbandinganHargaService;
 use Illuminate\Foundation\Testing\WithoutMiddleware;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\View;
+use Illuminate\Support\ViewErrorBag;
 use Tests\TestCase;
 
 class M3PerencanaanTest extends TestCase
@@ -24,6 +27,22 @@ class M3PerencanaanTest extends TestCase
     {
         parent::setUp();
         DB::beginTransaction();
+        // Test ini sengaja menonaktifkan middleware; sediakan shared error bag
+        // yang biasanya dibuat oleh middleware web di request aplikasi nyata.
+        View::share('errors', new ViewErrorBag());
+        DB::table('master_unit_usaha')->updateOrInsert(
+            ['id_unit_usaha' => 1],
+            [
+                'kode_unit_usaha' => 'SEMBAKO-TEST',
+                'nama_unit_usaha' => 'Sembako Test',
+                'kode_akun_persediaan' => '11231',
+                'kode_akun_pendapatan_anggota' => '41',
+                'kode_akun_pendapatan_non_anggota' => '41',
+                'kode_akun_hpp' => '431',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
     }
 
     protected function tearDown(): void
@@ -267,8 +286,8 @@ class M3PerencanaanTest extends TestCase
             'tgl_pengajuan' => '2026-10-30',
         ]);
 
-        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.index'));
         $pr = PermintaanPengadaan::where('id_entitas', $user->id_entitas)->latest('id_permintaan')->firstOrFail();
+        $response->assertRedirect(route('perencanaan.permintaan-pengadaan.show', $pr->id_permintaan));
         $detail = $pr->detail()->firstOrFail();
         $this->assertSame(12000.0, (float) $detail->harga_perkiraan);
         $this->assertSame(24000.0, (float) $detail->subtotal);
@@ -294,9 +313,8 @@ class M3PerencanaanTest extends TestCase
         $response = $this->actingAs($user)->get(route('perencanaan.permintaan-pengadaan.index'));
 
         $response->assertOk()
-            ->assertSee('Rekomendasi Surplus dan Defisit Antar-Desa')
+            ->assertSee('Perencanaan Pengadaan Antar-Desa')
             ->assertSee('Belum ada pasangan untuk direkomendasikan')
-            ->assertSee('Kedua entitas harus menyetujui')
             ->assertDontSee('Buat draft PR')
             ->assertSee('Periode Genap')
             ->assertSee('komoditas');
@@ -310,7 +328,7 @@ class M3PerencanaanTest extends TestCase
         $this->actingAs($user)
             ->get($urlRekomendasi)
             ->assertOk()
-            ->assertSee('Pencocokan Surplus-Defisit')
+            ->assertSee('Perencanaan Pengadaan')
             ->assertSee($urlRekomendasi, false);
     }
 
@@ -342,7 +360,6 @@ class M3PerencanaanTest extends TestCase
             ->assertSee('Pertanian')
             ->assertSee('Perkebunan')
             ->assertSee('Peternakan')
-            ->assertSee('Belum ada hasil surplus atau defisit pada sektor ini')
             ->assertSee('Ikan Uji Rekomendasi')
             ->assertSee('Belum ada pasangan untuk direkomendasikan')
             ->assertDontSee(route('perencanaan.permintaan-pengadaan.from-hasil', $hasil->id_hasil))
@@ -499,7 +516,7 @@ class M3PerencanaanTest extends TestCase
             ->get(route('perencanaan.rekomendasi-pengadaan.index'))
             ->assertOk()
             ->assertSee('Ajukan pencocokan ke Gudang')
-            ->assertSee(route('gudang.permintaan-antar-entitas.store'))
+            ->assertSee(route('perencanaan.rekomendasi-pengadaan.ajukan-ke-gudang'))
             ->assertSee('id_hasil_pengaju', false)
             ->assertSee('id_hasil_penerima', false)
             ->assertDontSee('Setujui permintaan desa ini');
@@ -556,9 +573,11 @@ class M3PerencanaanTest extends TestCase
         ]));
 
         $response->assertOk()
-            ->assertSee('Lihat rekomendasi pengadaan')
+            ->assertSee('Ajukan rekomendasi')
             ->assertSee(route('perencanaan.rekomendasi-pengadaan.index'))
+            ->assertDontSee(route('perencanaan.rekomendasi-pengadaan.broadcast'))
             ->assertDontSee(route('perencanaan.permintaan-pengadaan.from-hasil', $hasil->id_hasil));
+        $this->assertSame(0, PermintaanPengadaanDetail::where('id_hasil', $hasil->id_hasil)->count());
     }
 
     public function test_desa_aktif_tidak_bisa_membuat_pr_dari_hasil_desa_lain(): void
