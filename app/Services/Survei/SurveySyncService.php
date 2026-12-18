@@ -36,6 +36,12 @@ class SurveySyncService
             $sesi->loadMissing(['jawaban.pertanyaan', 'jawaban.modul', 'wilayah']);
         }
 
+        if ($sesi->status !== 'disetujui') {
+            throw new RuntimeException(
+                "Sesi survei #{$sesi->id} belum disetujui. Sinkronisasi ke Perencanaan hanya boleh dilakukan untuk sesi berstatus disetujui."
+            );
+        }
+
         // 1. Validasi Tenant / Koperasi Scope
         $this->validasiTenantScope($sesi);
 
