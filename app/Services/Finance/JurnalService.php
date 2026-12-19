@@ -808,45 +808,88 @@ class JurnalService
         $payload = json_decode($jsonPayload, true, 512, JSON_THROW_ON_ERROR);
         $baris = $payload['baris'] ?? [];
         $idEntitas = (int) ($payload['id_entitas'] ?? $this->getEntitasAktif() ?? 1);
+        // Gunakan koneksi default yang sedang berada dalam transaksi posting.
+        // Koneksi akuntansi menunjuk file SQLite yang sama, tetapi koneksi PDO
+        // terpisah dapat mengunci file ketika transaksi induk masih terbuka.
+        $conn = DB::connection();
+        $tanggal = \Carbon\Carbon::parse($payload['tanggal_jurnal'])->format('Y-m-d H:i:s');
+        $nota = (string) (($payload['nomor_nota'] ?? null) ?: $payload['no_jurnal']);
 
-        return DB::transaction(function () use ($payload, $baris, $idEntitas) {
-            $header = JurnalHeader::create([
-                'id_entitas' => $idEntitas,
-                'no_jurnal' => $payload['no_jurnal'],
-                'nomor_nota' => $payload['nomor_nota'] ?? null,
-                'tanggal_jurnal' => $payload['tanggal_jurnal'],
-                'periode_tahun' => $payload['periode_tahun'],
-                'periode_bulan' => $payload['periode_bulan'],
-                'kode_transaksi' => $payload['kode_transaksi'] ?? null,
-                'jenis_jurnal' => $payload['jenis_jurnal'],
-                'source_type' => $payload['source_type'] ?? null,
-                'source_id' => $payload['source_id'] ?? null,
-                'keterangan' => $payload['keterangan'] ?? null,
-                'total_debet' => collect($baris)->sum('debet'),
-                'total_kredit' => collect($baris)->sum('kredit'),
-                'status' => 'POSTED',
-                'created_by' => Auth::id(),
-                'posted_by' => Auth::id(),
-                'posted_at' => now(),
-            ]);
+        return $conn->transaction(function () use ($conn, $payload, $baris, $idEntitas, $tanggal, $nota) {
+            $existingId = $conn->table('jurnal')
+                ->where('id_entitas', $idEntitas)
+                ->where('nota', $nota)
+                ->value('id_jurnal');
 
-            foreach ($baris as $index => $line) {
-                JurnalDetail::create([
-                    'id_jurnal' => $header->id_jurnal,
-                    'urutan' => $index + 1,
-                    'kode_anak' => $line['kode_anak'],
-                    'debet' => $line['debet'],
-                    'kredit' => $line['kredit'],
-                    'keterangan' => $line['keterangan'] ?? null,
-                    'id_pihak' => $line['id_pihak'] ?? null,
-                ]);
+            if ($existingId) {
+                $existing = new JurnalHeader();
+                $existing->id_jurnal = (int) $existingId;
+                $existing->id_entitas = $idEntitas;
+                $existing->no_jurnal = $nota;
+                $existing->status = 'POSTED';
+
+                return $existing;
             }
 
-            $this->bangunBukuBesarInternal(
-                (int) $payload['periode_tahun'],
-                (int) $payload['periode_bulan'],
-                $idEntitas,
-            );
+            $firstId = null;
+            $saldoPerAkun = [];
+
+            foreach ($baris as $line) {
+                $kodeAnak = (string) $line['kode_anak'];
+                $debet = (float) ($line['debet'] ?? 0);
+                $kredit = (float) ($line['kredit'] ?? 0);
+                if ($debet == 0.0 && $kredit == 0.0) {
+                    continue;
+                }
+
+                $akun = $conn->table('master_coa')->where('kode_anak', $kodeAnak)->first();
+                if (! $akun) {
+                    throw new \RuntimeException("Akun {$kodeAnak} tidak ditemukan di master COA.");
+                }
+
+                if (! array_key_exists($kodeAnak, $saldoPerAkun)) {
+                    $saldoPerAkun[$kodeAnak] = (float) $conn->table('jurnal')
+                        ->where('id_entitas', $idEntitas)
+                        ->where('kode_anak', $kodeAnak)
+                        ->orderByDesc('id_jurnal')
+                        ->value('saldo');
+                }
+
+                $saldoPerAkun[$kodeAnak] += ($akun->posisi_normal ?? 'D') === 'D'
+                    ? $debet - $kredit
+                    : $kredit - $debet;
+
+                $row = [
+                    'id_entitas' => $idEntitas,
+                    'nota' => $nota,
+                    'keterangan' => $line['keterangan'] ?? ($payload['keterangan'] ?? 'Transaksi'),
+                    'tanggal_transaksi' => $tanggal,
+                    'kode_induk' => $akun->kode_induk,
+                    'kode_anak' => $kodeAnak,
+                    'debet' => $debet,
+                    'kredit' => $kredit,
+                    'saldo' => $saldoPerAkun[$kodeAnak],
+                    'status_posting' => 1,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
+                if (\Illuminate\Support\Facades\Schema::connection('akuntansi')->hasColumn('jurnal', 'sumber')) {
+                    $row['sumber'] = 'TRX';
+                }
+
+                $id = $conn->table('jurnal')->insertGetId($row, 'id_jurnal');
+                $firstId ??= $id;
+            }
+
+            $header = new JurnalHeader();
+            $header->id_jurnal = (int) $firstId;
+            $header->id_entitas = $idEntitas;
+            $header->no_jurnal = $nota;
+            $header->nomor_nota = $payload['nomor_nota'] ?? null;
+            $header->tanggal_jurnal = $payload['tanggal_jurnal'];
+            $header->kode_transaksi = $payload['kode_transaksi'] ?? null;
+            $header->keterangan = $payload['keterangan'] ?? null;
+            $header->status = 'POSTED';
 
             return $header;
         });

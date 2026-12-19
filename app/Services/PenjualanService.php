@@ -180,7 +180,6 @@ class PenjualanService
                 throw new RuntimeException('Diskon penjualan tidak boleh melebihi total harga barang.');
             }
             $totalBayar = round($total - $diskon, 2);
-
             $sale = Penjualan::create([
                 'id_entitas' => $idEntitas,
                 'kode_penjualan' => self::generateSaleCode($idEntitas),

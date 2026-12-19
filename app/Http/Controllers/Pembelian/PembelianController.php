@@ -29,8 +29,7 @@ class PembelianController extends ModuleCrudController
     protected string $routeBase = 'pembelian.pembelian';
     protected array $withRelations = ['pihak', 'unitUsaha', 'gudang', 'kasBank', 'detail.barang.satuanDasar', 'detail.satuanInput'];
 
-    // TEMPORARY: nonaktifkan syarat modal/saldo awal selama uji coba Pembelian.
-    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = false;
+    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = true;
 
     public function index(Request $request): View
     {
@@ -247,6 +246,7 @@ class PembelianController extends ModuleCrudController
             }
 
             $source = $request->input('source');
+            $isConsignmentSubmission = $request->routeIs('pembelian.konsinyasi.store');
             $namaPihakSumber = trim((string) $request->input('nama_pihak_sumber'));
             $jenisPihakDiizinkan = in_array($source, ['desa_lain', 'pengambilan_konsinyasi'], true)
                 ? ['entitas_lain']
@@ -265,17 +265,51 @@ class PembelianController extends ModuleCrudController
                 ->get();
             $barangKgIds = $this->barangKgIds($catalogBarang);
             $itemsManual = $request->input('items', []);
+            $resolvedUnitUsahaIds = [];
             foreach ($itemsManual as $index => $itemManual) {
                 $namaBarang = trim((string) ($itemManual['nama_barang'] ?? ''));
-                $barangMatches = Barang::query()
-                    ->where('is_active', true)
-                    ->whereIn('id_barang', $barangKgIds)
-                    ->where('id_unit_usaha', $request->input('id_unit_usaha'))
-                    ->whereRaw('LOWER(TRIM(nama_barang)) = ?', [mb_strtolower($namaBarang)])
-                    ->get();
-                $itemsManual[$index]['id_barang'] = $barangMatches->count() === 1 ? $barangMatches->first()->id_barang : null;
+                $barangMatches = $catalogBarang
+                    ->filter(fn (Barang $barang) => in_array((int) $barang->id_barang, $barangKgIds, true)
+                        && mb_strtolower(trim($barang->nama_barang)) === mb_strtolower($namaBarang));
+
+                if ($request->filled('id_permintaan_pembelian')) {
+                    $barangMatches = $barangMatches->where('id_unit_usaha', $request->input('id_unit_usaha'));
+                } elseif ($barangMatches->count() > 1 && $request->filled('id_unit_usaha')) {
+                    $matchesInSelectedUnit = $barangMatches->where('id_unit_usaha', $request->input('id_unit_usaha'));
+                    if ($matchesInSelectedUnit->isNotEmpty()) {
+                        $barangMatches = $matchesInSelectedUnit;
+                    }
+                }
+
+                if ($barangMatches->count() === 1) {
+                    /** @var Barang $barangTerpilih */
+                    $barangTerpilih = $barangMatches->first();
+                    $itemsManual[$index]['id_barang'] = (int) $barangTerpilih->id_barang;
+                    $resolvedUnitUsahaIds[] = (int) $barangTerpilih->id_unit_usaha;
+
+                    if (blank($itemsManual[$index]['id_satuan'] ?? null)) {
+                        $konversiKg = $barangTerpilih->konversiSatuan
+                            ->filter(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG');
+                        $satuanKg = $konversiKg->first(fn ($conversion) => $conversion->is_default_beli)
+                            ?? $konversiKg->first();
+                        $itemsManual[$index]['id_satuan'] = strtoupper($barangTerpilih->satuanDasar?->kode_satuan ?? '') === 'KG'
+                            ? $barangTerpilih->id_satuan_dasar
+                            : $satuanKg?->id_satuan;
+                    }
+                } else {
+                    $itemsManual[$index]['id_barang'] = null;
+                }
             }
             $request->merge(['items' => $itemsManual]);
+
+            $resolvedUnitUsahaIds = collect($resolvedUnitUsahaIds)->unique()->values();
+            if (! $request->filled('id_permintaan_pembelian') && $resolvedUnitUsahaIds->count() === 1) {
+                $request->merge(['id_unit_usaha' => $resolvedUnitUsahaIds->first()]);
+            } elseif (! $request->filled('id_permintaan_pembelian') && $resolvedUnitUsahaIds->count() > 1) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'items' => 'Semua barang dalam satu transaksi pembelian harus berasal dari unit usaha yang sama.',
+                ]);
+            }
 
             $pihakExistsRule = Rule::exists('master_pihak', 'id_pihak')
                 ->where('id_entitas', $idEntitas)
@@ -307,7 +341,10 @@ class PembelianController extends ModuleCrudController
             }
 
             $validated = $request->validate([
-                'source' => 'required|in:desa_lain,warga_lokal,pengambilan_konsinyasi',
+                'source' => ['required', Rule::in($isConsignmentSubmission
+                    ? ['pengambilan_konsinyasi']
+                    : ['desa_lain', 'warga_lokal'])],
+                'nama_pihak_sumber' => ['required', 'string', 'max:150'],
                 'id_permintaan_pembelian' => [
                     'nullable',
                     'string',
@@ -315,7 +352,8 @@ class PembelianController extends ModuleCrudController
                     Rule::prohibitedIf($request->input('source') === 'pengambilan_konsinyasi'),
                 ],
                 'id_pihak' => [
-                    'required',
+                    Rule::requiredIf($request->filled('id_permintaan_pembelian') || $source === 'pengambilan_konsinyasi'),
+                    'nullable',
                     'integer',
                     $pihakExistsRule,
                 ],
@@ -357,7 +395,27 @@ class PembelianController extends ModuleCrudController
                     'numeric',
                     'min:' . ($request->input('source') === 'pengambilan_konsinyasi' ? '0.01' : '0'),
                 ],
+            ], [
+                'source.required' => 'Pilih sumber pembelian terlebih dahulu.',
+                'nama_pihak_sumber.required' => 'Isi nama pihak sumber pembelian.',
+                'nama_pihak_sumber.max' => 'Nama pihak sumber maksimal 150 karakter.',
+                'id_pihak.required' => 'Pilih pihak yang sesuai dengan rekomendasi Gudang atau data mitra konsinyasi.',
+                'id_pihak.exists' => 'Pihak sumber tidak sesuai dengan entitas atau jenis sumber yang dipilih.',
+                'items.*.nama_barang.required' => 'Isi nama barang pada setiap baris.',
+                'items.*.id_barang.required' => 'Nama barang harus cocok dengan barang aktif pada katalog untuk unit usaha yang dipilih.',
+                'items.*.id_barang.exists' => 'Barang yang dipilih tidak ditemukan pada katalog.',
+                'items.*.id_satuan.required' => 'Satuan barang belum terisi. Pilih nama barang yang tersedia pada saran katalog.',
+                'items.*.id_satuan.exists' => 'Satuan barang tidak ditemukan.',
+                'items.*.qty_dasar.required' => 'Isi jumlah barang yang dibeli.',
+                'items.*.qty_dasar.min' => 'Jumlah barang harus lebih besar dari nol.',
+                'items.*.total_harga.required' => 'Isi total harga untuk jumlah barang pada baris tersebut.',
             ]);
+
+            if ($pihakMatches->count() > 1) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'nama_pihak_sumber' => 'Nama pihak cocok dengan lebih dari satu data. Gunakan nama yang membedakan atau pilih rekomendasi Gudang.',
+                ]);
+            }
 
             $permintaanPembelian = null;
             if (! empty($validated['id_permintaan_pembelian'])) {
@@ -455,9 +513,30 @@ class PembelianController extends ModuleCrudController
                 ->all();
 
             $pembelian = DB::transaction(function () use ($idEntitas, $validated, $items, $idKasBank, $permintaanPembelian) {
+                $idPihak = $validated['id_pihak'] ?? null;
+                if (! $idPihak) {
+                    $jenisPihak = $validated['source'] === 'desa_lain' ? 'entitas_lain' : 'warga';
+                    $namaPihak = trim($validated['nama_pihak_sumber']);
+                    $pihak = Pihak::query()
+                        ->where('id_entitas', $idEntitas)
+                        ->whereIn('jenis_pihak', $jenisPihak === 'entitas_lain' ? ['entitas_lain'] : ['petani', 'warga'])
+                        ->whereRaw('LOWER(TRIM(nama)) = ?', [mb_strtolower($namaPihak)])
+                        ->lockForUpdate()
+                        ->first();
+
+                    $pihak ??= Pihak::create([
+                        'id_entitas' => $idEntitas,
+                        'jenis_pihak' => $jenisPihak,
+                        'nama' => $namaPihak,
+                        'is_anggota' => false,
+                        'is_active' => true,
+                    ]);
+                    $idPihak = (int) $pihak->id_pihak;
+                }
+
                 $pembelian = PembelianService::createQuickPurchase(
                     $idEntitas,
-                    (int) $validated['id_pihak'],
+                    $idPihak,
                     (int) $validated['id_unit_usaha'],
                     (int) $validated['id_gudang'],
                     $items,
@@ -502,6 +581,8 @@ class PembelianController extends ModuleCrudController
 
             return redirect()->route("{$this->routeBase}.show", $pembelian)
                 ->with('success', "Pembelian {$pembelian->kode_pembelian} berhasil dibuat sebagai draft. Setujui pembelian, lalu posting jurnal secara terpisah.");
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
@@ -843,20 +924,14 @@ class PembelianController extends ModuleCrudController
         }
     }
 
-    /**
-     * Approve pembelian (langsung otomatis posting jurnal + buat hutang jika kredit)
-     */
+    /** Setujui pembelian; posting jurnal dilakukan lewat aksi terpisah. */
     public function approve(Pembelian $pembelian): RedirectResponse
     {
         try {
             $approved = PembelianService::approvePembelian($pembelian, auth()->id());
 
-            $pesan = $approved->jenis_pembayaran === 'kredit'
-                ? "Pembelian {$approved->kode_pembelian} disetujui, jurnal otomatis terposting, dan hutang tercatat di buku pembantu."
-                : "Pembelian {$approved->kode_pembelian} disetujui dan jurnal otomatis terposting.";
-
             return redirect()->route("{$this->routeBase}.show", $approved)
-                ->with('success', $pesan);
+                ->with('success', "Pembelian {$approved->kode_pembelian} disetujui. Ajukan jurnal secara terpisah jika sudah siap.");
         } catch (\Throwable $e) {
             return back()->with('error', $e->getMessage());
         }

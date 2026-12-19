@@ -18,9 +18,11 @@ class StorePelunasanRequest extends FormRequest
      */
     public function rules(): array
     {
-        $idEntitas = auth()->user()->id_entitas
+        $idEntitas = auth()->user()?->id_entitas
             ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null)
+            ?? $this->session()->get('entitas_aktif_pilihan')
             ?? (app()->bound('koperasi_aktif') ? app('koperasi_aktif') : null);
+        $idEntitas = $idEntitas !== null ? (int) $idEntitas : null;
         $kasBank = $this->input('id_kas_bank')
             ? DB::table('master_kas_bank')
                 ->where('id_kas_bank', $this->input('id_kas_bank'))
@@ -30,13 +32,6 @@ class StorePelunasanRequest extends FormRequest
             : null;
         $perluDataTransfer = $this->input('jenis') === 'terima_piutang'
             && $kasBank?->jenis === 'bank';
-        $kasBankRule = Rule::exists('master_kas_bank', 'id_kas_bank')
-            ->where('id_entitas', $idEntitas)
-            ->where('is_active', true);
-        if ($perluDataTransfer) {
-            $kasBankRule->whereNotNull('no_rekening')->where('no_rekening', '<>', '');
-        }
-
         return [
             'jenis'                  => ['required', Rule::in(['terima_piutang', 'bayar_hutang'])],
             'id_pihak'               => ['required', 'exists:master_pihak,id_pihak'],
@@ -44,13 +39,36 @@ class StorePelunasanRequest extends FormRequest
             'id_kas_bank'            => [
                 'required',
                 'integer',
-                $kasBankRule,
+                function ($attribute, $value, $fail) use ($idEntitas, $perluDataTransfer) {
+                    if (! $idEntitas) {
+                        $fail('Entitas aktif belum dipilih. Pilih entitas sebelum memilih rekening penerima.');
+                        return;
+                    }
+
+                    $rekening = DB::table('master_kas_bank')
+                        ->where('id_kas_bank', $value)
+                        ->where('id_entitas', $idEntitas)
+                        ->where('is_active', 1)
+                        ->first();
+
+                    if (! $rekening) {
+                        $fail('Rekening penerima tidak aktif atau bukan milik entitas aktif. Muat ulang form dan pilih rekening milik entitas tersebut.');
+                        return;
+                    }
+
+                    if ($perluDataTransfer && $rekening->jenis === 'bank'
+                        && (blank($rekening->no_rekening))) {
+                        $fail('Rekening bank penerima belum memiliki nomor rekening. Lengkapi data Kas/Bank terlebih dahulu.');
+                    }
+                },
             ],
             'transfer_pengirim_nama' => [Rule::requiredIf($perluDataTransfer), 'nullable', 'string', 'max:150'],
             'transfer_pengirim_bank' => [Rule::requiredIf($perluDataTransfer), 'nullable', 'string', 'max:100'],
             'transfer_pengirim_rekening' => [Rule::requiredIf($perluDataTransfer), 'nullable', 'string', 'max:50'],
             'transfer_no_referensi' => [Rule::requiredIf($perluDataTransfer), 'nullable', 'string', 'max:100'],
-            'transfer_dikonfirmasi' => [Rule::requiredIf($perluDataTransfer), 'accepted'],
+            'transfer_dikonfirmasi' => $perluDataTransfer
+                ? ['required', 'accepted']
+                : ['nullable'],
             'catatan'                => ['nullable', 'string', 'max:500'],
 
             // Detail wajib ada minimal 1 baris

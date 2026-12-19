@@ -1,15 +1,15 @@
 <x-layouts.app :title="$title" eyebrow="Tambah Data">
     @if (session('error'))
-        <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">
+        <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
             {{ session('error') }}
         </div>
     @endif
     <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <div class="md:col-span-2 xl:col-span-2">
             @if ($errors->any())
-                <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4">
-                    <h4 class="font-medium text-merah-900">Validasi Gagal:</h4>
-                    <ul class="mt-2 list-inside list-disc text-sm text-merah-800">
+                <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4">
+                    <h4 class="font-medium text-emerald-900">Validasi Gagal:</h4>
+                    <ul class="mt-2 list-inside list-disc text-sm text-emerald-800">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>
                         @endforeach
@@ -92,10 +92,6 @@
                             <input type="radio" name="source" value="warga_lokal" @checked(old('source', 'warga_lokal') === 'warga_lokal') onchange="toggleForm()" class="rounded">
                             Pembelian dari Warga Lokal
                         </label>
-                        <label class="flex items-center gap-2">
-                            <input type="radio" name="source" value="pengambilan_konsinyasi" @checked(old('source') === 'pengambilan_konsinyasi') onchange="toggleForm()" class="rounded">
-                            Pengambilan Konsinyasi
-                        </label>
                     @endif
                 </div>
                 @endif
@@ -103,7 +99,7 @@
                 <!-- Form Pembelian -->
                 <div id="quick_purchase_section" class="rounded-sm border border-paper-300 bg-paper-50 p-4" style="display: none;">
                     <h3 id="purchase_heading" class="mb-3 text-sm font-semibold text-ink-900">Data Pembelian</h3>
-                    <p class="mb-3 text-xs text-ink-600">Isi jumlah dalam KG dan total harga untuk seluruh jumlah pada baris. Sistem menghitung harga per KG dan harga dasar.</p>
+                    <p class="mb-3 text-xs text-ink-600">Nama barang harus cocok dengan saran katalog agar ID barang dan satuannya terisi. Isi jumlah dalam KG dan total harga untuk seluruh jumlah pada baris; sistem menghitung harga per KG dan harga dasar.</p>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <label class="block text-sm">
                             <span class="text-ink-700 font-medium">Unit Usaha *</span>
@@ -143,7 +139,7 @@
                         <datalist id="purchase_barang_catalog">
                             @foreach ($barangs as $barang)
                                 @if (in_array((int) $barang->id_barang, $barangKgIds, true))
-                                    <option value="{{ $barang->nama_barang }}" data-base-unit="{{ $barang->id_satuan_dasar }}" data-base-code="{{ $barang->satuanDasar?->kode_satuan }}" data-conversions="{{ $barang->konversiSatuan->filter(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG')->map(fn ($conversion) => ['id' => (int) $conversion->id_satuan, 'code' => 'KG', 'factor' => (float) $conversion->faktor_ke_dasar, 'default' => (bool) $conversion->is_default_beli])->values()->toJson() }}"></option>
+                                    <option value="{{ $barang->nama_barang }}" data-unit-usaha="{{ $barang->id_unit_usaha }}" data-base-unit="{{ $barang->id_satuan_dasar }}" data-base-code="{{ $barang->satuanDasar?->kode_satuan }}" data-conversions="{{ $barang->konversiSatuan->filter(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG')->map(fn ($conversion) => ['id' => (int) $conversion->id_satuan, 'code' => 'KG', 'factor' => (float) $conversion->faktor_ke_dasar, 'default' => (bool) $conversion->is_default_beli])->values()->toJson() }}"></option>
                                 @endif
                             @endforeach
                         </datalist>
@@ -171,7 +167,7 @@
                                         </td>
                                         <td class="px-3 py-2">
                                             @unless ($permintaanPembelian)
-                                                <button type="button" onclick="removeQuickPurchaseRow(this)" class="text-xs text-merah-600 hover:text-merah-700">Hapus</button>
+                                                <button type="button" onclick="removeQuickPurchaseRow(this)" class="text-xs text-emerald-600 hover:text-emerald-700">Hapus</button>
                                             @endunless
                                         </td>
                                     </tr>
@@ -198,6 +194,13 @@
                         <label class="block text-sm">
                             <span id="supplier-label" class="text-ink-700 font-medium">Pihak Sumber Pembelian *</span>
                             <input type="text" id="nama_pihak_sumber" name="nama_pihak_sumber" list="purchase_supplier_catalog" value="{{ old('nama_pihak_sumber', $permintaanPembelian?->pihak_rekomendasi?->nama_pihak) }}" required autocomplete="off" placeholder="Ketik nama pemasok / pihak sumber" class="mt-1 w-full rounded-sm border border-paper-300 bg-paper-50 px-3 py-2">
+                            <p class="mt-1 text-xs text-ink-500">
+                                @if ($permintaanPembelian || $isConsignmentForm)
+                                    Gunakan pihak yang terdaftar atau direkomendasikan agar transaksi tetap terhubung dengan sumbernya.
+                                @else
+                                    Nama pihak baru yang diketik akan disimpan sebagai data pihak pada entitas aktif.
+                                @endif
+                            </p>
                             <datalist id="purchase_supplier_catalog">
                                 @foreach ($permintaanPembelian?->supplier_recommendations ?? $pihaks as $pihak)
                                     <option value="{{ $pihak->nama_pihak }}" data-source="{{ $pihak->sumber_rekomendasi ?? ($pihak->jenis_pihak === 'entitas_lain' ? 'desa_lain' : 'warga_lokal') }}" data-standard-price="{{ $pihak->harga_standar_rekomendasi ?? '' }}" data-origin="{{ $pihak->asal_rekomendasi ?? '' }}" data-available="{{ $pihak->jumlah_tersedia_rekomendasi ?? '' }}" data-unit="{{ $pihak->satuan_rekomendasi ?? '' }}"></option>
@@ -229,7 +232,7 @@
                                 <option value="">-- Pilih Jenis --</option>
                                 <option value="tunai" @selected(old('jenis_pembayaran') === 'tunai')>Tunai</option>
                                 <option value="transfer" @selected(old('jenis_pembayaran') === 'transfer')>Transfer</option>
-                                <option value="kredit" @selected(old('jenis_pembayaran') === 'kredit')>Kredit</option>
+                                <option id="purchase-credit-option" value="kredit" @selected(old('jenis_pembayaran') === 'kredit')>Kredit</option>
                             </select>
                         </label>
                         <div id="sumber_uang_section" style="display: none;">
@@ -446,13 +449,28 @@
 
             let conversions = JSON.parse(selectedBarang.dataset.conversions || '[]');
             const baseUnitId = Number(selectedBarang.dataset.baseUnit);
+            const hasPurchaseRequest = Boolean(document.getElementById('id_permintaan_pembelian'));
+            if (!hasPurchaseRequest) {
+                const otherUnitIds = Array.from(document.querySelectorAll('.quick-purchase-row'))
+                    .filter((otherRow) => otherRow !== row)
+                    .map((otherRow) => {
+                        const otherName = otherRow.querySelector('.quick-purchase-barang')?.value;
+                        const otherOption = Array.from(document.querySelectorAll('#purchase_barang_catalog option'))
+                            .find((option) => option.value === otherName);
+                        return otherOption?.dataset.unitUsaha;
+                    })
+                    .filter(Boolean);
+                if (otherUnitIds.length === 0 || otherUnitIds.every((unitId) => unitId === selectedBarang.dataset.unitUsaha)) {
+                    const unitUsahaSelect = document.querySelector('select[name="id_unit_usaha"]');
+                    if (unitUsahaSelect) unitUsahaSelect.value = selectedBarang.dataset.unitUsaha;
+                }
+            }
             if (selectedBarang.dataset.baseCode?.toUpperCase() === 'KG' && !conversions.some((conversion) => Number(conversion.id) === baseUnitId)) {
                 conversions.push({ id: baseUnitId, code: 'KG', factor: 1, default: true });
             }
             if (conversions.length === 0) return;
             conversions.sort((left, right) => Number(right.default) - Number(left.default));
             const preferred = conversions.find((conversion) => conversion.default) ?? conversions.find((conversion) => Number(conversion.id) === baseUnitId);
-            const hasPurchaseRequest = Boolean(document.getElementById('id_permintaan_pembelian'));
             const requestedUnit = conversions.find((conversion) => String(conversion.id) === requestedUnitId);
             unitInput.value = String(hasPurchaseRequest && requestedUnit ? requestedUnit.id : (preferred?.id ?? ''));
         }
@@ -476,7 +494,7 @@
                     <input type="number" step="0.01" min="0" name="items[${index}][total_harga]" class="quick-purchase-price w-full rounded-sm border border-paper-300 bg-paper-50 px-2 py-1.5">
                 </td>
                 <td class="px-3 py-2">
-                    <button type="button" onclick="removeQuickPurchaseRow(this)" class="text-xs text-merah-600 hover:text-merah-700">Hapus</button>
+                    <button type="button" onclick="removeQuickPurchaseRow(this)" class="text-xs text-emerald-600 hover:text-emerald-700">Hapus</button>
                 </td>
             `;
             tableBody.appendChild(row);
@@ -486,6 +504,7 @@
             const row = button.closest('.quick-purchase-row');
             if (document.querySelectorAll('.quick-purchase-row').length > 1) {
                 row.remove();
+                syncPurchaseDiscount('amount');
             }
         }
 
@@ -503,6 +522,7 @@
                 amountInput.value = amount.toFixed(0);
                 percentInput.value = subtotal > 0 ? (amount / subtotal * 100).toFixed(2) : '0.00';
             }
+            togglePaymentFields();
         }
 
         document.addEventListener('DOMContentLoaded', function () {

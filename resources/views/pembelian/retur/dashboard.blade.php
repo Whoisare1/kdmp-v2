@@ -124,7 +124,7 @@
         </form>
         @foreach (['year' => 'Tahun', 'month' => 'Bulan', 'day' => 'Tanggal'] as $field => $label)
             @error($field)
-                <p class="mb-2 text-sm text-merah-700">{{ $label }} tidak valid: {{ $message }}</p>
+                <p class="mb-2 text-sm text-emerald-700">{{ $label }} tidak valid: {{ $message }}</p>
             @enderror
         @endforeach
 

@@ -1,4 +1,4 @@
-<x-layouts.akuntansi title="Detail Hutang">
+<x-layouts.akuntansi title="Detail Hutang" :showQuickNav="false">
 
     {{-- ===== Header Banner Gelap ===== --}}
     <x-ui.page-banner
@@ -11,12 +11,6 @@
                class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
                 <span>&larr; Kembali ke Daftar Hutang</span>
             </a>
-            @if($item->status !== 'lunas')
-                <a href="{{ route('keuangan.pelunasan.create', ['jenis' => 'bayar_hutang', 'id_pihak' => $item->id_pihak]) }}"
-                   class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-merah-600">
-                    <span>Bayar Hutang</span>
-                </a>
-            @endif
         </x-slot:actions>
     </x-ui.page-banner>
 
@@ -34,7 +28,7 @@
                 </div>
                 <div class="flex justify-between border-b border-paper-200 pb-2">
                     <dt class="text-ink-700">Jatuh Tempo</dt>
-                    <dd class="font-mono tabular-nums {{ $item->tgl_jatuh_tempo->isPast() && $item->status !== 'lunas' ? 'font-bold text-merah-600' : '' }}">
+                    <dd class="font-mono tabular-nums {{ $item->tgl_jatuh_tempo->isPast() && $item->status !== 'lunas' ? 'font-bold text-emerald-700' : '' }}">
                         {{ $item->tgl_jatuh_tempo->format('d M Y') }}
                     </dd>
                 </div>
@@ -50,7 +44,7 @@
                         @elseif($item->status === 'sebagian')
                             <x-ui.status-badge status="sebagian" label="Sebagian" />
                         @else
-                            <x-ui.status-badge variant="danger" label="Belum Lunas" />
+                            <x-ui.status-badge variant="success" label="Belum Lunas" />
                         @endif
                     </dd>
                 </div>
@@ -70,7 +64,7 @@
                 </div>
                 <div class="flex items-center justify-between rounded-lg bg-paper-50 px-3 py-2.5 text-base font-bold">
                     <dt class="text-ink-900">Sisa Hutang</dt>
-                    <dd class="font-mono tabular-nums {{ $item->sisa() > 0 ? 'text-merah-600' : 'text-sawah-600' }}">
+                    <dd class="font-mono tabular-nums {{ $item->sisa() > 0 ? 'text-emerald-700' : 'text-sawah-600' }}">
                         Rp {{ number_format($item->sisa(), 2, ',', '.') }}
                     </dd>
                 </div>

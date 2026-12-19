@@ -70,14 +70,16 @@
         [
             'title' => 'Pembelian & Penjualan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>',
-            'match' => 'pembelian.*,penjualan.*',
-            'roles' => ['kasir', 'pembelian', 'admin_gudang', 'manajer'],
+            'match' => 'pembelian.*,penjualan.*,keuangan.pelunasan.*',
+            'roles' => ['kasir', 'pembelian', 'admin_gudang', 'akuntan', 'manajer'],
             'items' => [
                 ['label' => 'Order Pembelian', 'route' => 'pembelian.pembelian.index', 'match' => 'pembelian.pembelian.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
                 ['label' => 'Retur Pembelian', 'route' => 'pembelian.retur.index', 'match' => 'pembelian.retur.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
                 ['label' => 'Pengambilan Konsinyasi', 'route' => 'pembelian.konsinyasi.create', 'match' => 'pembelian.konsinyasi.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
+                ['label' => 'Pelunasan Hutang', 'route' => 'keuangan.pelunasan.index', 'parameters' => ['jenis' => 'bayar_hutang'], 'active_query' => ['jenis' => 'bayar_hutang'], 'match' => 'keuangan.pelunasan.*', 'roles' => ['pembelian', 'manajer']],
                 ['label' => 'Order Penjualan', 'route' => 'penjualan.penjualan.index', 'match' => 'penjualan.penjualan.*', 'roles' => ['kasir', 'manajer']],
                 ['label' => 'Retur Penjualan', 'route' => 'penjualan.retur.index', 'match' => 'penjualan.retur.*', 'roles' => ['kasir', 'manajer']],
+                ['label' => 'Pelunasan Piutang', 'route' => 'keuangan.pelunasan.index', 'parameters' => ['jenis' => 'terima_piutang'], 'active_query' => ['jenis' => 'terima_piutang'], 'match' => 'keuangan.pelunasan.*', 'roles' => ['kasir', 'manajer']],
             ]
         ],
         [
@@ -95,25 +97,16 @@
             ]
         ],
         [
-            'title' => 'Buku Keuangan',
-            'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5z" /></svg>',
-            'match' => 'keuangan.piutang.*,keuangan.hutang.*,keuangan.pelunasan.*',
-            'roles' => ['akuntan', 'manajer'],
-            'items' => [
-                ['label' => 'Piutang', 'route' => 'keuangan.piutang.index', 'match' => 'keuangan.piutang.*', 'roles' => ['akuntan', 'manajer']],
-                ['label' => 'Hutang', 'route' => 'keuangan.hutang.index', 'match' => 'keuangan.hutang.*', 'roles' => ['akuntan', 'manajer']],
-                ['label' => 'Pelunasan', 'route' => 'keuangan.pelunasan.index', 'match' => 'keuangan.pelunasan.*', 'roles' => ['akuntan', 'manajer']],
-            ]
-        ],
-        [
             'title' => 'Akuntansi & Laporan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>',
-            'match' => 'akuntansi.*,keuangan.kas-transaksi.*,master.coa.*',
+            'match' => 'akuntansi.*,keuangan.kas-transaksi.*,keuangan.hutang.*,keuangan.piutang.*,master.coa.*',
             'roles' => ['akuntan', 'manajer'],
             'items' => [
                 ['label' => 'Dashboard Akuntansi', 'route' => 'akuntansi.dashboard', 'match' => 'akuntansi.dashboard'],
                 ['label' => 'Saldo Awal', 'route' => 'akuntansi.saldo-awal.index', 'match' => 'akuntansi.saldo-awal.*'],
                 ['label' => 'Transaksi Harian', 'route' => 'keuangan.kas-transaksi.index', 'match' => 'keuangan.kas-transaksi.*'],
+                ['label' => 'Buku Hutang', 'route' => 'keuangan.hutang.index', 'match' => 'keuangan.hutang.*'],
+                ['label' => 'Buku Piutang', 'route' => 'keuangan.piutang.index', 'match' => 'keuangan.piutang.*'],
                 ['label' => 'Jurnal Umum', 'route' => 'akuntansi.jurnal.index', 'match' => 'akuntansi.jurnal.*'],
                 ['label' => 'Buku Besar', 'route' => 'akuntansi.laporan.buku-besar', 'match' => 'akuntansi.laporan.buku-besar'],
                 ['label' => 'Neraca', 'route' => 'akuntansi.laporan.neraca', 'match' => 'akuntansi.laporan.neraca'],
@@ -304,7 +297,8 @@
                                     }
 
                                     $hasChildren = ! empty($item['children']);
-                                    $isItemActive = collect(explode(',', $item['match']))->contains(fn ($p) => request()->routeIs($p));
+                                    $isItemActive = collect(explode(',', $item['match']))->contains(fn ($p) => request()->routeIs($p))
+                                        && collect($item['active_query'] ?? [])->every(fn ($value, $key) => request()->query($key) === $value);
                                     $isChildActive = $hasChildren && collect($item['children'])->contains(function ($child) {
                                         return collect(explode(',', $child['match']))->contains(fn ($p) => request()->routeIs($p))
                                             || (! empty($child['children']) && collect($child['children'])->contains(fn ($grandchild) => collect(explode(',', $grandchild['match']))->contains(fn ($p) => request()->routeIs($p))));
@@ -315,7 +309,7 @@
                                         <div x-data="{ expanded: {{ ($isChildActive || $isItemActive) ? 'true' : 'false' }} }">
                                             <div class="flex items-center rounded-lg text-xs transition-colors
                                                 {{ ($isChildActive || $isItemActive) ? 'bg-padi-500/10 text-padi-400 font-medium' : 'text-paper-400 hover:bg-ink-800 hover:text-white' }}">
-                                                <a href="{{ route($item['route']) }}" class="min-w-0 flex-1 px-3 py-2" @if($isItemActive) data-sidebar-active="true" @endif>
+                                                <a href="{{ route($item['route'], $item['parameters'] ?? []) }}" class="min-w-0 flex-1 px-3 py-2" @if($isItemActive) data-sidebar-active="true" @endif>
                                                     {{ $item['label'] }}
                                                 </a>
                                                 <button type="button" @click="expanded = !expanded" class="px-3 py-2 text-paper-500 hover:text-white" aria-label="Buka submenu {{ $item['label'] }}">
@@ -340,7 +334,7 @@
                                                                 <div x-data="{ expanded: {{ $isSubChildActive ? 'true' : 'false' }} }">
                                                                     <div class="flex items-center rounded-lg text-xs transition-colors
                                                                         {{ $isSubChildActive ? 'bg-padi-500/10 text-padi-400 font-medium' : 'text-paper-400 hover:bg-ink-800 hover:text-white' }}">
-                                                                        <a href="{{ route($child['route']) }}" class="min-w-0 flex-1 px-3 py-2" @if($isSubChildActive) data-sidebar-active="true" @endif>
+                                                                        <a href="{{ route($child['route'], $child['parameters'] ?? []) }}" class="min-w-0 flex-1 px-3 py-2" @if($isSubChildActive) data-sidebar-active="true" @endif>
                                                                             {{ $child['label'] }}
                                                                         </a>
                                                                         <button type="button" @click="expanded = !expanded" class="px-3 py-2 text-paper-500 hover:text-white" aria-label="Buka submenu {{ $child['label'] }}">
@@ -357,7 +351,7 @@
                                                                                 @endphp
                                                                                 <li>
                                                                                     <a
-                                                                                        href="{{ route($grandchild['route']) }}"
+                                                                                        href="{{ route($grandchild['route'], $grandchild['parameters'] ?? []) }}"
                                                                                         class="block rounded-lg px-3 py-2 text-xs transition-colors
                                                                                         {{ $isGrandchildActive ? 'bg-padi-500/10 text-padi-400 font-medium' : 'text-paper-400 hover:bg-ink-800 hover:text-white' }}"
                                                                                         @if($isGrandchildActive) data-sidebar-active="true" @endif
@@ -371,7 +365,7 @@
                                                                 </div>
                                                             @else
                                                                 <a
-                                                                    href="{{ route($child['route']) }}"
+                                                                    href="{{ route($child['route'], $child['parameters'] ?? []) }}"
                                                                     class="block rounded-lg px-3 py-2 text-xs transition-colors
                                                                     {{ $isSubChildActive ? 'bg-padi-500/10 text-padi-400 font-medium' : 'text-paper-400 hover:bg-ink-800 hover:text-white' }}"
                                                                     @if($isSubChildActive) data-sidebar-active="true" @endif
@@ -386,7 +380,7 @@
                                         </div>
                                     @else
                                         <a 
-                                            href="{{ route($item['route']) }}" 
+                                            href="{{ route($item['route'], $item['parameters'] ?? []) }}"
                                             class="block rounded-lg px-3 py-2 text-xs transition-colors
                                             {{ $isItemActive ? 'bg-padi-500/10 text-padi-400 font-medium' : 'text-paper-400 hover:bg-ink-800 hover:text-white' }}"
                                             @if($isItemActive) data-sidebar-active="true" @endif

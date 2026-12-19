@@ -1,4 +1,4 @@
-<x-layouts.akuntansi title="Buku Hutang">
+<x-layouts.akuntansi title="Buku Hutang" :showQuickNav="false">
 
     {{-- ===== Header Banner Gelap ===== --}}
     <x-ui.page-banner
@@ -7,15 +7,6 @@
         subtitle="Pantau kewajiban hutang kepada pemasok/mitra, jadwal jatuh tempo, serta sisa saldo yang harus dibayarkan."
         :count="number_format($items->total(), 0, ',', '.') . ' kewajiban'"
     >
-        <x-slot:actions>
-            <a href="{{ route('keuangan.pelunasan.create', ['jenis' => 'bayar_hutang']) }}"
-               class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-merah-600">
-                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-                </svg>
-                <span>Bayar Hutang</span>
-            </a>
-        </x-slot:actions>
     </x-ui.page-banner>
 
     @php
@@ -43,8 +34,8 @@
             label="Lewat Jatuh Tempo"
             value="{{ number_format($jumlahJatuhTempo, 0, ',', '.') }} kewajiban"
             caption="Segera jadwalkan pelunasan"
-            :accent="$jumlahJatuhTempo > 0 ? 'red' : 'slate'"
-            :valueColor="$jumlahJatuhTempo > 0 ? 'red' : null"
+            :accent="$jumlahJatuhTempo > 0 ? 'emerald' : 'slate'"
+            :valueColor="$jumlahJatuhTempo > 0 ? 'emerald' : null"
         />
     </div>
 
@@ -53,6 +44,7 @@
         :action="route('keuangan.hutang.index')"
         :resetUrl="request()->hasAny(['q','status']) ? route('keuangan.hutang.index') : null"
         submitLabel="Cari"
+        submitClass="bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500/40"
         columns="grid-cols-1 sm:grid-cols-3"
     >
         <div>
@@ -62,13 +54,13 @@
                 name="q"
                 value="{{ request('q') }}"
                 placeholder="Cari pihak..."
-                class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none"
+                class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
             >
         </div>
 
         <div>
             <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">Status</label>
-            <select name="status" class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none">
+            <select name="status" class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-emerald-600 focus:bg-white focus:outline-none">
                 <option value="">Semua Status</option>
                 <option value="belum_lunas" @selected(request('status') === 'belum_lunas')>Belum Lunas</option>
                 <option value="sebagian" @selected(request('status') === 'sebagian')>Sebagian</option>
@@ -103,13 +95,13 @@
                 <td class="whitespace-nowrap px-4 py-3 font-mono text-sm tabular-nums text-ink-700">
                     {{ $item->tanggal->format('d M Y') }}
                 </td>
-                <td class="whitespace-nowrap px-4 py-3 font-mono text-sm tabular-nums {{ $isOverdue ? 'font-bold text-merah-600' : 'text-ink-700' }}">
+                <td class="whitespace-nowrap px-4 py-3 font-mono text-sm tabular-nums {{ $isOverdue ? 'font-bold text-emerald-700' : 'text-ink-700' }}">
                     {{ $item->tgl_jatuh_tempo->format('d M Y') }}
                 </td>
                 <td class="px-4 py-3 text-sm font-semibold">{{ $item->pihak->nama ?? '-' }}</td>
                 <td class="px-4 py-3 font-mono text-sm text-ink-700">{{ $item->sumber_tipe }} #{{ $item->sumber_id }}</td>
                 <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm tabular-nums">{{ number_format($item->nilai_awal, 2, ',', '.') }}</td>
-                <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm font-bold tabular-nums {{ $item->sisa() > 0 ? 'text-merah-600' : 'text-sawah-600' }}">
+                <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm font-bold tabular-nums {{ $item->sisa() > 0 ? 'text-emerald-700' : 'text-sawah-600' }}">
                     {{ number_format($item->sisa(), 2, ',', '.') }}
                 </td>
                 <td class="px-4 py-3 text-center">
@@ -118,12 +110,12 @@
                     @elseif($item->status === 'sebagian')
                         <x-ui.status-badge status="sebagian" label="Sebagian" />
                     @else
-                        <x-ui.status-badge variant="danger" label="Belum Lunas" />
+                        <x-ui.status-badge variant="success" label="Belum Lunas" />
                     @endif
                 </td>
                 <td class="px-4 py-3 text-right">
                     <a href="{{ route('keuangan.hutang.show', $item) }}"
-                       class="inline-flex items-center rounded-md bg-merah-50 px-2.5 py-1 text-sm font-semibold text-merah-600 transition-colors hover:opacity-80">
+                       class="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-1 text-sm font-semibold text-emerald-700 transition-colors hover:opacity-80">
                         Detail &rarr;
                     </a>
                 </td>

@@ -1,4 +1,4 @@
-<x-layouts.akuntansi title="Buku Piutang">
+<x-layouts.akuntansi title="Buku Piutang" :showQuickNav="false">
 
     {{-- ===== Header Banner Gelap ===== --}}
     <x-ui.page-banner
@@ -7,15 +7,6 @@
         subtitle="Pantau tagihan piutang dari anggota dan pelanggan, tanggal jatuh tempo, serta sisa saldo yang belum dilunasi."
         :count="number_format($items->total(), 0, ',', '.') . ' tagihan'"
     >
-        <x-slot:actions>
-            <a href="{{ route('keuangan.pelunasan.create', ['jenis' => 'terima_piutang']) }}"
-               class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-merah-600">
-                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-                </svg>
-                <span>Terima Pelunasan</span>
-            </a>
-        </x-slot:actions>
     </x-ui.page-banner>
 
     @php

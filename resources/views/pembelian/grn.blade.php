@@ -7,9 +7,9 @@
     <div class="md:col-span-2 xl:col-span-2">
 
         @if ($errors->any())
-            <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4">
-                <h4 class="font-medium text-merah-900">Validasi Gagal:</h4>
-                <ul class="mt-2 list-inside list-disc text-sm text-merah-800">
+            <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4">
+                <h4 class="font-medium text-emerald-900">Validasi Gagal:</h4>
+                <ul class="mt-2 list-inside list-disc text-sm text-emerald-800">
                     @foreach ($errors->all() as $error)
                         <li>{{ $error }}</li>
                     @endforeach
@@ -24,7 +24,7 @@
         @endif
 
         @if (session('error'))
-            <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">
+            <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
                 {{ session('error') }}
             </div>
         @endif

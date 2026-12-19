@@ -1,22 +1,22 @@
-<x-layouts.akuntansi title="Detail Pelunasan — {{ $pelunasan->kode_pelunasan }}">
+<x-layouts.akuntansi title="Detail Pelunasan — {{ $pelunasan->kode_pelunasan }}" :showQuickNav="false">
 
     <div class="mx-auto max-w-5xl space-y-5">
 
         {{-- ===== Header Banner Gelap ===== --}}
         <x-ui.page-banner
             :title="$pelunasan->kode_pelunasan"
-            :eyebrow="'Buku Keuangan · ' . ($pelunasan->jenis === 'terima_piutang' ? 'Terima Pelunasan Piutang' : 'Bayar Hutang')"
+            :eyebrow="$pelunasan->jenis === 'terima_piutang' ? 'Penjualan · Pelunasan Piutang' : 'Pembelian · Pelunasan Hutang'"
             :subtitle="'Tanggal ' . $pelunasan->tanggal->format('d M Y') . ' · Pihak: ' . ($pelunasan->pihak->nama ?? '-')"
         >
             <x-slot:actions>
-                <a href="{{ route('keuangan.pelunasan.index') }}"
+                <a href="{{ route('keuangan.pelunasan.index', ['jenis' => $pelunasan->jenis]) }}"
                    class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
                     &larr; Daftar Pelunasan
                 </a>
                 @if($pelunasan->status_posting === 'T')
                     <x-ui.status-badge status="posted" :label="'✓ Posted — Jurnal #' . $pelunasan->id_jurnal" />
                     <a href="{{ route('akuntansi.jurnal.show', $pelunasan->id_jurnal) }}"
-                       class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-3.5 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-merah-600">
+                       class="inline-flex items-center gap-1.5 rounded-lg {{ $pelunasan->jenis === 'bayar_hutang' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-merah-500 hover:bg-merah-600' }} px-3.5 py-1.5 text-sm font-semibold text-white transition-colors">
                         Lihat Jurnal &rarr;
                     </a>
                 @else
@@ -92,7 +92,7 @@
         {{-- ===== Tabel Alokasi Pembayaran ===== --}}
         <x-ui.data-table
             title="Alokasi Pembayaran"
-            subtitle="Daftar piutang/hutang yang dilunasi pada transaksi ini"
+            :subtitle="$pelunasan->jenis === 'terima_piutang' ? 'Daftar piutang yang dilunasi pada transaksi ini' : 'Daftar hutang yang dilunasi pada transaksi ini'"
         >
             <x-slot:head>
                 <tr>
@@ -114,9 +114,9 @@
                 <tr>
                     <td class="px-4 py-3 font-mono text-sm text-ink-600">{{ $i + 1 }}</td>
                     <td class="px-4 py-3">
-                        <x-ui.status-badge :variant="$tipe === 'Piutang' ? 'success' : 'danger'" :label="$tipe" />
+                        <x-ui.status-badge variant="success" :label="$tipe" />
                     </td>
-                    <td class="px-4 py-3 font-mono text-sm text-merah-600">{{ $ref->kode_akun ?? '-' }}</td>
+                    <td class="px-4 py-3 font-mono text-sm {{ $pelunasan->jenis === 'bayar_hutang' ? 'text-emerald-700' : 'text-merah-600' }}">{{ $ref->kode_akun ?? '-' }}</td>
                     <td class="px-4 py-3 text-sm text-ink-700">{{ $ref->sumber_tipe ?? '-' }}</td>
                     <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm tabular-nums">
                         {{ $ref ? number_format($ref->nilai_awal, 2, ',', '.') : '-' }}
@@ -131,7 +131,7 @@
                             @elseif($ref->status === 'sebagian')
                                 <x-ui.status-badge status="sebagian" label="Sebagian" />
                             @else
-                                <x-ui.status-badge variant="danger" label="Belum Lunas" />
+                                <x-ui.status-badge variant="success" label="Belum Lunas" />
                             @endif
                         @endif
                     </td>
@@ -143,7 +143,7 @@
                     <td colspan="5" class="px-4 py-3 text-right uppercase tracking-wider text-ink-700">
                         Total Dibayar
                     </td>
-                    <td class="px-4 py-3 text-right font-mono text-sm font-bold tabular-nums text-merah-600">
+                    <td class="px-4 py-3 text-right font-mono text-sm font-bold tabular-nums {{ $pelunasan->jenis === 'bayar_hutang' ? 'text-emerald-700' : 'text-merah-600' }}">
                         Rp {{ number_format($pelunasan->total_nilai, 2, ',', '.') }}
                     </td>
                     <td></td>

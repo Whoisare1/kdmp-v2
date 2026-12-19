@@ -73,9 +73,18 @@ class PelunasanController extends Controller
 
     public function create(Request $request): View
     {
-        $idEntitas = app('entitas_aktif');
+        $idEntitas = auth()->user()?->id_entitas
+            ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null)
+            ?? $request->session()->get('entitas_aktif_pilihan')
+            ?? (app()->bound('koperasi_aktif') ? app('koperasi_aktif') : null);
+        $idEntitas = $idEntitas !== null ? (int) $idEntitas : null;
 
-        $kasBanks = KasBank::when($idEntitas, fn($q) => $q->where('id_entitas', $idEntitas))
+        if (! $idEntitas) {
+            abort(403, 'Pilih entitas aktif terlebih dahulu sebelum mencatat pelunasan.');
+        }
+
+        $kasBanks = KasBank::withoutGlobalScopes()
+            ->where('id_entitas', $idEntitas)
             ->where('is_active', 1)
             ->where(function ($query) {
                 $query->where('jenis', 'kas')
@@ -90,7 +99,8 @@ class PelunasanController extends Controller
             ->get();
 
         // Semua pihak: anggota + supplier (form akan filter via JS sesuai jenis)
-        $pihaks = Pihak::when($idEntitas, fn($q) => $q->where('id_entitas', $idEntitas))
+        $pihaks = Pihak::withoutGlobalScopes()
+            ->where('id_entitas', $idEntitas)
             ->orderBy('nama')
             ->get(['id_pihak', 'nama', 'jenis_pihak']);
 
@@ -168,7 +178,14 @@ class PelunasanController extends Controller
 
     public function store(StorePelunasanRequest $request, JurnalService $jurnalService): RedirectResponse
     {
-        $idEntitas = app('entitas_aktif');
+        $idEntitas = auth()->user()?->id_entitas
+            ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null)
+            ?? $request->session()->get('entitas_aktif_pilihan')
+            ?? (app()->bound('koperasi_aktif') ? app('koperasi_aktif') : null);
+        $idEntitas = $idEntitas !== null ? (int) $idEntitas : null;
+        if (! $idEntitas) {
+            return back()->withInput()->with('error', 'Entitas aktif tidak ditemukan. Pilih entitas sebelum mencatat pelunasan.');
+        }
         $validated  = $request->validated();
         $jenis      = $validated['jenis'];
         $isPiutang  = ($jenis === 'terima_piutang');
@@ -180,7 +197,8 @@ class PelunasanController extends Controller
         $totalNilai    = '0';
         $resolvedItems = []; // [{model, nilai_bayar, kode_akun}]
 
-        $kasBank = KasBank::where('id_entitas', $idEntitas)
+        $kasBank = KasBank::withoutGlobalScopes()
+            ->where('id_entitas', $idEntitas)
             ->where('is_active', true)
             ->findOrFail($validated['id_kas_bank']);
 

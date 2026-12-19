@@ -173,6 +173,7 @@ class PembelianService
         if ($diskon < 0 || $diskon > $totalBruto) {
             throw new \Exception('Diskon pembelian tidak boleh melebihi total harga barang.');
         }
+        $totalPembelian = round($totalBruto - $diskon, 2);
 
         DB::beginTransaction();
 
@@ -194,7 +195,7 @@ class PembelianService
                 'jenis_pembayaran' => $jenisPembayaran,
                 'id_kas_bank' => $idKasBank,
                 'tgl_jatuh_tempo' => $tglJatuhTempo,
-                'total_pembelian' => round($totalBruto - $diskon, 2),
+                'total_pembelian' => $totalPembelian,
                 'diskon' => $diskon,
                 'status' => 'draft',
                 'status_posting' => 'F',
@@ -231,7 +232,7 @@ class PembelianService
         }
     }
 
-    /** Approve a purchase and immediately post its accounting journal (+ create Hutang if kredit). */
+    /** Approve a purchase without posting its journal. */
     public static function approvePembelian(Pembelian $pembelian, ?int $userId = null): Pembelian
     {
         return DB::transaction(function () use ($pembelian, $userId) {
@@ -244,13 +245,9 @@ class PembelianService
                 throw new \Exception('Hanya pembelian draft yang bisa disetujui.');
             }
 
-            $pembelian->update([
-                'status' => 'disetujui',
-                'diajukan_jurnal_pada' => $pembelian->diajukan_jurnal_pada ?? now(),
-                'diajukan_jurnal_oleh' => $pembelian->diajukan_jurnal_oleh ?? $userId ?? auth()->id(),
-            ]);
+            $pembelian->update(['status' => 'disetujui']);
 
-            return self::postPembelian($pembelian->fresh());
+            return $pembelian->fresh();
         });
     }
 
@@ -381,7 +378,6 @@ class PembelianService
         if ($pembelian->status !== 'draft') {
             throw new \Exception('Hanya pembelian draft yang dapat diubah.');
         }
-
         if ($pembelian->sumber_pembelian === 'pengambilan_konsinyasi'
             && ($data['jenis_pembayaran'] !== 'kredit'
                 || ! empty($data['id_kas_bank'])
@@ -398,6 +394,7 @@ class PembelianService
         if ($diskon < 0 || $diskon > $totalBruto) {
             throw new \Exception('Diskon pembelian tidak boleh melebihi total harga barang.');
         }
+        $totalPembelian = round($totalBruto - $diskon, 2);
 
         DB::beginTransaction();
 
@@ -411,7 +408,7 @@ class PembelianService
                 'tgl_jatuh_tempo' => $data['jenis_pembayaran'] === 'kredit'
                     ? ($data['tgl_jatuh_tempo'] ?? null)
                     : null,
-                'total_pembelian' => round($totalBruto - $diskon, 2),
+                'total_pembelian' => $totalPembelian,
                 'diskon' => $diskon,
             ];
 

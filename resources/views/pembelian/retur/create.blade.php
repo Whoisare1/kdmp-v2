@@ -1,6 +1,6 @@
 <x-layouts.app :title="$title" eyebrow="Pembelian / Retur">
     @if ($errors->any())
-        <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">
+        <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
             <ul class="list-inside list-disc space-y-1">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
         </div>
     @endif
@@ -109,7 +109,7 @@
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label class="mb-1 block text-sm font-medium text-ink-700" for="qty_retur">
-                                Jumlah Retur (KG) <span class="text-red-600">*</span>
+                                Jumlah Retur (KG) <span class="text-emerald-600">*</span>
                             </label>
                             <input type="number" step="0.01" min="0.01" max="{{ (float) $selectedLine->qty_sisa_retur }}" 
                                 id="qty_retur" name="qty_retur" 
@@ -120,7 +120,7 @@
 
                         <div>
                             <label class="mb-1 block text-sm font-medium text-ink-700" for="jenis_penyelesaian">
-                                Penyelesaian dengan Supplier <span class="text-red-600">*</span>
+                                Penyelesaian dengan Supplier <span class="text-emerald-600">*</span>
                             </label>
                             <select id="jenis_penyelesaian" name="jenis_penyelesaian" required class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900">
                                 <option value="">-- Pilih Penyelesaian --</option>
@@ -133,7 +133,7 @@
 
                     <div>
                         <label class="mb-1 block text-sm font-medium text-ink-700" for="alasan">
-                            Alasan Retur <span class="text-red-600">*</span>
+                            Alasan Retur <span class="text-emerald-600">*</span>
                         </label>
                         <textarea id="alasan" name="alasan" rows="3" required placeholder="Contoh: Barang cacat, basah, atau tidak sesuai spesifikasi saat pemeriksaan..." class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900">{{ old('alasan', $selectedReturnRequest ? 'Barang tidak layak dari pemeriksaan gudang: ' . $selectedReturnRequest->alasan : '') }}</textarea>
                     </div>

@@ -1,4 +1,4 @@
-<x-layouts.akuntansi title="Detail Piutang">
+<x-layouts.akuntansi title="Detail Piutang" :showQuickNav="false">
 
     {{-- ===== Header Banner Gelap ===== --}}
     <x-ui.page-banner
@@ -11,12 +11,6 @@
                class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
                 <span>&larr; Kembali ke Daftar Piutang</span>
             </a>
-            @if($item->status !== 'lunas')
-                <a href="{{ route('keuangan.pelunasan.create', ['jenis' => 'terima_piutang', 'id_pihak' => $item->id_pihak]) }}"
-                   class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-merah-600">
-                    <span>Terima Pelunasan</span>
-                </a>
-            @endif
         </x-slot:actions>
     </x-ui.page-banner>
 

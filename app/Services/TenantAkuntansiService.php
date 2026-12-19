@@ -43,6 +43,10 @@ class TenantAkuntansiService
      */
     public static function defaultDatabase(): string
     {
+        if (config('database.connections.akuntansi.driver') === 'sqlite') {
+            return (string) config('database.connections.sqlite.database');
+        }
+
         $db = (string) config('database.connections.akuntansi.default_database', '');
 
         return $db !== '' ? $db : self::databasePrefix() . '1';
@@ -53,6 +57,10 @@ class TenantAkuntansiService
      */
     public static function defaultDatabaseNameForEntitas(int|string $idEntitas): string
     {
+        if (config('database.connections.akuntansi.driver') === 'sqlite') {
+            return self::defaultDatabase();
+        }
+
         return self::databasePrefix() . $idEntitas;
     }
 
@@ -113,6 +121,14 @@ class TenantAkuntansiService
      */
     public static function switchToTenant(mixed $entitasOrId): string
     {
+        if (config('database.connections.akuntansi.driver') === 'sqlite') {
+            $dbName = self::defaultDatabase();
+            Config::set('database.connections.akuntansi.database', $dbName);
+            DB::purge('akuntansi');
+
+            return $dbName;
+        }
+
         $dbName = self::resolveDatabaseName($entitasOrId);
 
         Config::set('database.connections.akuntansi.database', $dbName);
@@ -147,6 +163,14 @@ class TenantAkuntansiService
      */
     public static function provisionTenantDatabase(Entitas $entitas): string
     {
+        // Dalam mode SQLite semua entitas memakai satu file yang sama. Skema
+        // akuntansi dibuat melalui migration, bukan database-per-entitas MySQL.
+        if (config('database.connections.akuntansi.driver') === 'sqlite') {
+            self::switchToTenant($entitas);
+
+            return self::defaultDatabase();
+        }
+
         $dbName = self::assertValidDatabaseName(self::resolveDatabaseName($entitas));
 
         // 1. Buat database fisik di MySQL:

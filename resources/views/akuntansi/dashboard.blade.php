@@ -107,7 +107,6 @@
             value="Rp {{ number_format($totalKewajiban, 0, ',', '.') }}"
             caption="Ekuitas dasar Rp {{ number_format($totalModal, 0, ',', '.') }}"
             accent="orange"
-            :href="route('keuangan.hutang.index')"
         />
 
         <x-ui.kpi-card
