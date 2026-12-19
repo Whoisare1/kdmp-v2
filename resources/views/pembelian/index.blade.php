@@ -3,7 +3,7 @@
         <div class="mb-4 rounded-sm border border-sawah-500/40 bg-sawah-100 px-4 py-3 text-sm text-ink-900">{{ session('success') }}</div>
     @endif
     @if (session('error'))
-        <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 px-4 py-3 text-sm text-merah-800">{{ session('error') }}</div>
+        <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('error') }}</div>
     @endif
     @if (isset($hasModalAwal) && !$hasModalAwal)
         <div class="mb-5 rounded-sm border border-amber-300 bg-amber-50 p-4 shadow-xs">
@@ -88,7 +88,7 @@
     </form>
     @foreach (['year' => 'Tahun', 'month' => 'Bulan', 'day' => 'Tanggal'] as $field => $label)
         @error($field)
-            <p class="mb-2 text-sm text-merah-700">{{ $label }} tidak valid: {{ $message }}</p>
+            <p class="mb-2 text-sm text-emerald-700">{{ $label }} tidak valid: {{ $message }}</p>
         @enderror
     @endforeach
 

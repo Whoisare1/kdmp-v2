@@ -12,7 +12,7 @@
         @endif
 
         @if (session('error'))
-            <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">
+            <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
                 {{ session('error') }}
             </div>
         @endif
@@ -362,19 +362,10 @@
                 @endif
 
                 @if ($item->status === 'draft')
-                    <form
-                        action="{{ route('pembelian.approve', $item) }}"
-                        method="POST"
-                    >
+                    <form action="{{ route('pembelian.approve', $item) }}" method="POST">
                         @csrf
                         @method('PATCH')
-
-                        <button
-                            type="submit"
-                            class="w-full rounded-sm bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-                        >
-                            ✓ Setujui
-                        </button>
+                        <button type="submit" class="w-full rounded-sm bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">✓ Setujui</button>
                     </form>
                 @endif
 
@@ -382,14 +373,14 @@
                     <form action="{{ route('pembelian.cancel', $item) }}" method="POST" onsubmit="return confirm('Batalkan pembelian ini?')">
                         @csrf
                         @method('PATCH')
-                        <button type="submit" class="w-full rounded-sm border border-merah-300 px-4 py-2 text-sm font-medium text-merah-700 hover:bg-merah-50">
+                        <button type="submit" class="w-full rounded-sm border border-emerald-300 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
                             Batalkan Pembelian
                         </button>
                     </form>
                 @endif
 
                 @if ($item->status === 'dibatalkan')
-                    <div class="rounded-sm border border-merah-300 bg-merah-50 p-3 text-sm text-merah-800">
+                    <div class="rounded-sm border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">
                         Pembelian ini sudah dibatalkan.
                     </div>
                 @endif

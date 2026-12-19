@@ -3,6 +3,14 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$akuntansiDriver = env('DB_AKUNTANSI_CONNECTION', env('DB_CONNECTION', 'mysql'));
+$akuntansiDatabase = env(
+    'DB_AKUNTANSI_DATABASE',
+    $akuntansiDriver === 'sqlite'
+        ? env('DB_DATABASE', database_path('database.sqlite'))
+        : 'kdmp_acc_1'
+);
+
 return [
 
     /*
@@ -65,12 +73,12 @@ return [
         ],
 
         'akuntansi' => [
-            'driver' => 'mysql',
+            'driver' => $akuntansiDriver,
             'url' => env('DB_URL'),
             'host' => env('DB_AKUNTANSI_HOST', env('DB_HOST', '127.0.0.1')),
             'port' => env('DB_AKUNTANSI_PORT', env('DB_PORT', '3306')),
-            'database' => env('DB_AKUNTANSI_DATABASE', 'kdmp_acc_1'),
-            'default_database' => env('DB_AKUNTANSI_DATABASE', 'kdmp_acc_1'),
+            'database' => $akuntansiDatabase,
+            'default_database' => $akuntansiDatabase,
             'tenant_prefix' => env('DB_AKUNTANSI_PREFIX', 'kdmp_acc_'),
             'username' => env('DB_AKUNTANSI_USERNAME', env('DB_USERNAME', 'root')),
             'password' => env('DB_AKUNTANSI_PASSWORD', env('DB_PASSWORD', '')),
@@ -81,9 +89,14 @@ return [
             'prefix_indexes' => true,
             'strict' => false,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
+            'options' => $akuntansiDriver === 'mysql' && extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+            'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
+            'busy_timeout' => null,
+            'journal_mode' => null,
+            'synchronous' => null,
+            'transaction_mode' => 'DEFERRED',
         ],
 
         'mariadb' => [

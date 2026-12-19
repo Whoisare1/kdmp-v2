@@ -3,7 +3,7 @@
         <div class="mb-4 rounded-sm border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{{ session('success') }}</div>
     @endif
     @if (session('error'))
-        <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">{{ session('error') }}</div>
+        <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">{{ session('error') }}</div>
     @endif
 
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">

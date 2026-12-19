@@ -1,15 +1,15 @@
 <x-layouts.app :title="$title" eyebrow="Edit Pembelian">
     @if (session('error'))
-        <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4 text-sm text-merah-800">
+        <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800">
             {{ session('error') }}
         </div>
     @endif
     <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <div class="md:col-span-2 xl:col-span-2">
             @if ($errors->any())
-                <div class="mb-4 rounded-sm border border-merah-300 bg-merah-50 p-4">
-                    <h4 class="font-medium text-merah-900">Validasi Gagal:</h4>
-                    <ul class="mt-2 list-inside list-disc text-sm text-merah-800">
+                <div class="mb-4 rounded-sm border border-emerald-300 bg-emerald-50 p-4">
+                    <h4 class="font-medium text-emerald-900">Validasi Gagal:</h4>
+                    <ul class="mt-2 list-inside list-disc text-sm text-emerald-800">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>
                         @endforeach
@@ -109,7 +109,7 @@
                                             <input type="number" step="0.01" min="{{ $item->sumber_pembelian === 'pengambilan_konsinyasi' ? '0.01' : '0' }}" name="items[{{ $index }}][harga_satuan]" value="{{ $row['harga_satuan'] }}" required class="w-full rounded-sm border border-paper-300 bg-paper-50 px-2 py-1.5 text-right">
                                         </td>
                                         <td class="px-3 py-2 text-center">
-                                            <button type="button" onclick="removePurchaseRow(this)" class="text-xs text-merah-600 hover:text-merah-700">Hapus</button>
+                                            <button type="button" onclick="removePurchaseRow(this)" class="text-xs text-emerald-600 hover:text-emerald-700">Hapus</button>
                                         </td>
                                     </tr>
                                 @endforeach
@@ -153,7 +153,7 @@
                                 <option value="">-- Pilih Jenis --</option>
                                 <option value="tunai" @selected(old('jenis_pembayaran', $item->jenis_pembayaran) === 'tunai')>Tunai</option>
                                 <option value="transfer" @selected(old('jenis_pembayaran', $item->jenis_pembayaran) === 'transfer')>Transfer</option>
-                                <option value="kredit" @selected(old('jenis_pembayaran', $item->jenis_pembayaran) === 'kredit')>Kredit</option>
+                                <option id="purchase-credit-option" value="kredit" @selected(old('jenis_pembayaran', $item->jenis_pembayaran) === 'kredit')>Kredit</option>
                             </select>
                         </label>
 
@@ -332,7 +332,7 @@
                     <input type="number" step="0.01" min="0" name="items[${index}][harga_satuan]" required class="w-full rounded-sm border border-paper-300 bg-paper-50 px-2 py-1.5 text-right">
                 </td>
                 <td class="px-3 py-2 text-center">
-                    <button type="button" onclick="removePurchaseRow(this)" class="text-xs text-merah-600 hover:text-merah-700">Hapus</button>
+                    <button type="button" onclick="removePurchaseRow(this)" class="text-xs text-emerald-600 hover:text-emerald-700">Hapus</button>
                 </td>
             `;
             tableBody.appendChild(row);
@@ -342,6 +342,7 @@
             const row = button.closest('.purchase-row');
             if (document.querySelectorAll('.purchase-row').length > 1) {
                 row.remove();
+                syncPurchaseDiscount('amount');
             }
         }
 
@@ -362,6 +363,7 @@
                 amountInput.value = amount.toFixed(0);
                 percentInput.value = subtotal > 0 ? (amount / subtotal * 100).toFixed(2) : '0.00';
             }
+            togglePaymentFields();
         }
 
         document.addEventListener('DOMContentLoaded', function () {

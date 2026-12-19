@@ -66,7 +66,7 @@ return [
             ['1111',  'K', 'NILAI'], // Kas
         ],
         'BTU' => [ // Beli Tunai
-            ['11231', 'D', 'NILAI'], // Persediaan
+            ['1123',  'D', 'NILAI'], // Persediaan Barang Jadi - Sembako
             ['1111',  'K', 'NILAI'], // Kas
         ],
         'BTF' => [ // Beli Transfer

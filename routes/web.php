@@ -238,14 +238,20 @@ Route::middleware('auth')->group(function () {
     });
 
     // ===== M8/M9 â€” Keuangan & Akuntansi (fokus pendalaman besok) =====
-    Route::prefix('keuangan')->name('keuangan.')->middleware(['peran:akuntan,kasir', 'idempotent'])->group(function () {
+    Route::prefix('keuangan')->name('keuangan.')->middleware(['peran:akuntan', 'idempotent'])->group(function () {
         Route::resource('piutang', PiutangController::class)->only(['index', 'show']);
         Route::resource('hutang', HutangController::class)->only(['index', 'show']);
+    });
+
+    Route::prefix('keuangan')->name('keuangan.')->middleware(['peran:kasir,pembelian', 'idempotent'])->group(function () {
         // AJAX: ambil piutang/hutang terbuka milik pihak tertentu (harus SEBELUM resource)
         Route::get('pelunasan/pihak/{pihak}/terbuka', [PelunasanController::class, 'terbuka'])
             ->name('pelunasan.terbuka');
         // Pelunasan tidak bisa di-edit/hapus setelah posted â€” pembatalan via jurnal balik
         Route::resource('pelunasan', PelunasanController::class)->except(['edit', 'update', 'destroy']);
+    });
+
+    Route::prefix('keuangan')->name('keuangan.')->middleware(['peran:akuntan,kasir,pembelian', 'idempotent'])->group(function () {
         Route::resource('kas-transaksi', KasTransaksiController::class);
         Route::resource('simpanan', SimpananController::class);
     });

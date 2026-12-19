@@ -315,15 +315,13 @@ class DemoPeranService
                     'Entri Survei Lapangan & Validasi RT',
                     'Operasional fisik penerimaan/pengiriman gudang',
                 ],
-                'grup_sidebar' => ['Buku Keuangan', 'Akuntansi & Laporan'],
+                'grup_sidebar' => ['Akuntansi & Laporan'],
                 'alur_kerja' => [
                     [
                         'langkah' => 1,
-                        'judul' => 'Kas, Piutang, Hutang & Pelunasan',
-                        'deskripsi' => 'Kelola arus kas masuk/keluar, pantau tagihan terbuka, dan catat transaksi pelunasan.',
+                        'judul' => 'Kas & Bank',
+                        'deskripsi' => 'Kelola arus kas masuk dan keluar serta pantau transaksi kas/bank.',
                         'route' => 'keuangan.kas-transaksi.index',
-                        'route_sekunder' => 'keuangan.pelunasan.index',
-                        'label_sekunder' => 'Pelunasan Tagihan',
                         'ikon' => '💰',
                     ],
                     [
@@ -372,7 +370,7 @@ class DemoPeranService
                 'data_dibatasi' => [
                     'Akses penuh lintas entitas (Global Supervisor)',
                 ],
-                'grup_sidebar' => ['Master Data', 'Survei & Pemetaan', 'Kalkulasi & Perencanaan', 'Manajemen Gudang', 'Pembelian & Penjualan', 'Konsinyasi & Titipan', 'Buku Keuangan', 'Akuntansi & Laporan'],
+                'grup_sidebar' => ['Master Data', 'Survei & Pemetaan', 'Kalkulasi & Perencanaan', 'Manajemen Gudang', 'Pembelian & Penjualan', 'Konsinyasi & Titipan', 'Akuntansi & Laporan'],
                 'alur_kerja' => [
                     [
                         'langkah' => 1,
@@ -675,7 +673,7 @@ class DemoPeranService
                 'ikon' => '⚡',
                 'peran_kode' => 'akuntan',
                 'peran_nama' => 'Akuntan & Bendahara',
-                'tujuan' => 'Memproses antrean outbox gudang menjadi Jurnal Umum resmi (tanpa modul gudang memanggil JurnalService langsung), mengelola pelunasan piutang/hutang, dan rekonsiliasi buku pembantu.',
+                'tujuan' => 'Memproses antrean outbox gudang menjadi Jurnal Umum resmi (tanpa modul gudang memanggil JurnalService langsung) dan merekonsiliasi buku pembantu.',
                 'efek_jurnal_aturan' => [
                     'Outbox Gudang: Proses antrean_jurnal_gudang (KRG, OPK, OPL, PNB) via tombol Proses Outbox atau `php artisan jurnal:proses-gudang` ➔ otomatis mengisi ID Jurnal di Kartu Stok.',
                     'Buku Pembantu = Buku Besar: SUM(piutang.sisa)=1132+1133+1135 | SUM(hutang.sisa)=2111+2117 | SUM(kas_bank)=1111+1112x.',
@@ -689,15 +687,6 @@ class DemoPeranService
                         'route' => 'akuntansi.jurnal.index',
                         'route_sekunder' => 'gudang.kartu-stok.index',
                         'label_sekunder' => 'Cek Kartu Stok',
-                        'peran_akses' => 'akuntan',
-                    ],
-                    [
-                        'step' => '8B',
-                        'judul' => 'Kelola Piutang, Hutang, Pelunasan & Simpanan Anggota',
-                        'deskripsi' => 'Lakukan penagihan piutang (TPI), pembayaran hutang supplier (BHU), offset (OFS), atau simpanan (SPK/SWJ).',
-                        'route' => 'keuangan.pelunasan.index',
-                        'route_sekunder' => 'keuangan.piutang.index',
-                        'label_sekunder' => 'Daftar Piutang',
                         'peran_akses' => 'akuntan',
                     ],
                 ],

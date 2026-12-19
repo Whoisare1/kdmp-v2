@@ -28,6 +28,19 @@ class RestrictPurchasingRole
             return $next($request);
         }
 
+        if ($request->routeIs('keuangan.pelunasan.*') && $isPurchasingUser !== $isSalesUser) {
+            $jenisYangDiizinkan = $isPurchasingUser ? 'bayar_hutang' : 'terima_piutang';
+            $jenisDiminta = match (true) {
+                $request->routeIs('keuangan.pelunasan.index', 'keuangan.pelunasan.create') => $request->query('jenis'),
+                $request->routeIs('keuangan.pelunasan.store') => $request->input('jenis'),
+                $request->routeIs('keuangan.pelunasan.terbuka') => $request->query('jenis'),
+                $request->routeIs('keuangan.pelunasan.show') => $this->jenisPelunasanRoute($request),
+                default => null,
+            };
+
+            abort_unless($jenisDiminta === $jenisYangDiizinkan, 403, 'Akun ini hanya dapat mengakses jenis pelunasan sesuai modulnya.');
+        }
+
         if ($request->routeIs(
             'logout',
             'login',
@@ -52,9 +65,13 @@ class RestrictPurchasingRole
         $allowedRoutes = [];
         if ($isPurchasingUser) {
             $allowedRoutes[] = 'pembelian.*';
+            $allowedRoutes[] = 'keuangan.hutang.*';
+            $allowedRoutes[] = 'keuangan.pelunasan.*';
         }
         if ($isSalesUser) {
             $allowedRoutes[] = 'penjualan.*';
+            $allowedRoutes[] = 'keuangan.piutang.*';
+            $allowedRoutes[] = 'keuangan.pelunasan.*';
         }
         if ($user->hasPeran('admin_gudang')) {
             $allowedRoutes[] = 'gudang.*';
@@ -80,5 +97,13 @@ class RestrictPurchasingRole
         return $isPurchasingUser || ! $isSalesUser
             ? 'pembelian.pembelian.index'
             : 'penjualan.penjualan.index';
+    }
+
+    private function jenisPelunasanRoute(Request $request): ?string
+    {
+        $pelunasan = $request->route('pelunasan');
+        $id = $pelunasan instanceof \Illuminate\Database\Eloquent\Model ? $pelunasan->getKey() : $pelunasan;
+
+        return $id ? \App\Models\Keuangan\Pelunasan::query()->whereKey($id)->value('jenis') : null;
     }
 }
