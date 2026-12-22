@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Gudang;
 
 use App\Http\Controllers\Concerns\ResolvesWilayahAktif;
 use App\Http\Controllers\Controller;
+use App\Models\Pengguna;
 use App\Models\Perencanaan\PermintaanPengadaan;
+use App\Notifications\AppNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +24,7 @@ class PermintaanPengadaanController extends Controller
         ]);
         $entitasId = $this->entitasAktifId();
 
-        DB::transaction(function () use ($validated, $id, $entitasId): void {
+        $item = DB::transaction(function () use ($validated, $id, $entitasId): PermintaanPengadaan {
             $item = PermintaanPengadaan::query()
                 ->where('id_entitas', $entitasId)
                 ->lockForUpdate()
@@ -49,7 +51,28 @@ class PermintaanPengadaanController extends Controller
                 'approved_by' => auth()->id(),
                 'approved_at' => now(),
             ]);
+
+            return $item->fresh(['detail.barang']);
         });
+
+        $pembuat = $item->created_by
+            ? Pengguna::query()->whereKey($item->created_by)->where('is_active', true)->first()
+            : null;
+        if ($pembuat) {
+            $statusLabel = $validated['status'] === 'disetujui' ? 'disetujui' : 'ditolak';
+            $pembuat->notify(new AppNotification(
+                title: "PR {$item->kode_permintaan} {$statusLabel} Gudang",
+                message: $validated['status'] === 'disetujui'
+                    ? 'Permintaan Pengadaan telah disetujui Gudang dan siap ditindaklanjuti.'
+                    : 'Permintaan Pengadaan ditolak Gudang. Periksa catatan pemeriksaan pada detail PR.',
+                url: route('perencanaan.permintaan-pengadaan.show', $item->id_permintaan),
+                data: [
+                    'type' => 'permintaan_pengadaan_status',
+                    'status_pr' => $item->status,
+                    'id_permintaan' => $item->id_permintaan,
+                ],
+            ));
+        }
 
         $pesan = $validated['status'] === 'disetujui'
             ? 'PR disetujui Gudang dan tersedia pada antrean Pembelian.'

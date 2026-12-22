@@ -137,6 +137,10 @@ Route::middleware('auth')->group(function () {
             ->only(['index', 'show']);
         Route::resource('neraca-komoditas', NeracaKomoditasController::class)
             ->only(['index', 'show']);
+        Route::post('rekomendasi-pengadaan/siarkan', [PermintaanAntarEntitasController::class, 'broadcast'])
+            ->name('rekomendasi-pengadaan.broadcast');
+        Route::post('rekomendasi-pengadaan/ajukan-ke-gudang', [PermintaanAntarEntitasController::class, 'store'])
+            ->name('rekomendasi-pengadaan.ajukan-ke-gudang');
         Route::post('neraca-komoditas/{hasil}/ajukan-ke-gudang', [NeracaKomoditasController::class, 'ajukanKeGudang'])
             ->name('neraca-komoditas.ajukan-ke-gudang');
         Route::get('laporan', [LaporanM2Controller::class, 'index'])->name('laporan.index');

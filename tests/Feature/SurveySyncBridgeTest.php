@@ -564,4 +564,20 @@ class SurveySyncBridgeTest extends TestCase
         $syncService = app(SurveySyncService::class);
         $syncService->syncSesi($sesiB);
     }
+
+    public function test_sinkronisasi_menolak_sesi_yang_belum_disetujui(): void
+    {
+        $sesi = SesiSurvei::create([
+            'id_petugas' => $this->petugasTest->id,
+            'id_wilayah' => $this->wilayahTest->id,
+            'tahun' => 2026,
+            'tanggal_survei' => '2026-08-25',
+            'status' => 'terkirim',
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('belum disetujui');
+
+        app(SurveySyncService::class)->syncSesi($sesi);
+    }
 }

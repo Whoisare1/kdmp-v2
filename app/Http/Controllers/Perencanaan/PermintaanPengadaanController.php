@@ -162,6 +162,12 @@ class PermintaanPengadaanController extends ModuleCrudController
                 ->latest('id_permintaan')
                 ->limit(10)
                 ->get(),
+            'notifikasiPengadaan' => auth()->user()->notifications()
+                ->whereIn('type', [AppNotification::class])
+                ->latest()
+                ->get()
+                ->filter(fn ($notification): bool => in_array($notification->data['type'] ?? null, ['pengadaan_stok_minimum', 'permintaan_pengadaan_status'], true))
+                ->take(8),
             'wilayahAktif' => $hasilWilayahSendiri->first()?->wilayah,
         ]);
     }

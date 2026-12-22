@@ -1,10 +1,10 @@
 <x-layouts.app title="Permintaan Pengadaan" eyebrow="Manajemen Gudang">
     <div class="space-y-6">
         <div>
-            <p class="text-sm font-medium text-padi-700">Surplus-defisit dan kebutuhan pengadaan</p>
+            <p class="text-sm font-medium text-padi-700">Persetujuan perencanaan pengadaan</p>
             <h1 class="mt-1 text-2xl font-semibold text-ink-900">Permintaan Pengadaan</h1>
             <p class="mt-2 max-w-3xl text-sm text-ink-600">
-                Tinjau permintaan pengadaan yang dikirim Perencanaan dan cocokkan kebutuhan antarentitas.
+                Tinjau permintaan pengadaan yang dikirim Perencanaan dan setujui pasangan desa yang dipilih.
                 Persetujuan hanya meneruskan PR ke antrean Pembelian dan tidak mengubah stok.
             </p>
         </div>
@@ -104,7 +104,7 @@
                                                 @csrf
                                                 @method('PATCH')
                                                 <button type="submit" class="rounded-sm bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800">
-                                                    Lempar ke Penjualan/Pembelian
+                                                    Setujui Gudang &amp; teruskan
                                                 </button>
                                             </form>
                                         @elseif ($masuk->status === 'dilempar')
@@ -115,7 +115,7 @@
                                                     @csrf
                                                     @method('PATCH')
                                                     <input type="hidden" name="status" value="disetujui">
-                                                    <button type="submit" class="rounded-sm bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800">Setujui</button>
+                                                    <button type="submit" class="rounded-sm bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800">Setujui pasangan</button>
                                                 </form>
                                                 <form method="POST" action="{{ route('gudang.permintaan-antar-entitas.respond', $masuk->id_permintaan_gudang) }}" class="inline">
                                                     @csrf

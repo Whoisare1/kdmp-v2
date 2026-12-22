@@ -22,7 +22,7 @@ class CekStokMinimumNotifikasi extends Command
      *
      * @var string
      */
-    protected $description = 'Kirim notifikasi database ke admin_gudang jika ada barang yang stoknya menyentuh atau di bawah stok minimum';
+    protected $description = 'Kirim notifikasi stok minimum ke admin_gudang dan rekomendasi pengadaan ke perencana koperasi';
 
     /**
      * Execute the console command.

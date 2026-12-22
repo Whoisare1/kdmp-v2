@@ -47,7 +47,7 @@
                 ['label' => 'Standar AKG', 'route' => 'perencanaan.standar-kebutuhan.index', 'match' => 'perencanaan.standar-kebutuhan.*'],
                 ['label' => 'Kalkulasi Kebutuhan Desa', 'route' => 'perencanaan.kebutuhan-komoditas.index', 'match' => 'perencanaan.kebutuhan-komoditas.*,perencanaan.neraca-komoditas.*'],
                 ['label' => 'Report Surplus & Defisit', 'route' => 'perencanaan.laporan.index', 'match' => 'perencanaan.laporan.*'],
-                ['label' => 'Pencocokan Surplus-Defisit', 'route' => 'perencanaan.rekomendasi-pengadaan.index', 'match' => 'perencanaan.rekomendasi-pengadaan.index'],
+                ['label' => 'Perencanaan Pengadaan', 'route' => 'perencanaan.rekomendasi-pengadaan.index', 'match' => 'perencanaan.rekomendasi-pengadaan.index'],
             ]
         ],
         [

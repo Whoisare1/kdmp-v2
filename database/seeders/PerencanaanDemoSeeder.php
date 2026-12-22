@@ -34,7 +34,7 @@ class PerencanaanDemoSeeder extends Seeder
 
         $komoditasData = [
             ['nama' => 'Beras', 'kategori' => 'pertanian', 'kode' => 'BRG-DEMO-BERAS', 'produksi' => [18000, 15000], 'kebutuhan' => 15000, 'harga' => 13500],
-            ['nama' => 'Gula Pasir', 'kategori' => 'pertanian', 'kode' => 'BRG-DEMO-GULA', 'produksi' => [0, 250], 'kebutuhan' => 1500, 'harga' => 16000],
+            ['nama' => 'Gula Pasir', 'kategori' => 'perkebunan', 'kode' => 'BRG-DEMO-GULA', 'produksi' => [0, 250], 'kebutuhan' => 1500, 'harga' => 16000],
             ['nama' => 'Jagung', 'kategori' => 'pertanian', 'kode' => 'BRG-DEMO-JAGUNG', 'produksi' => [12000, 9000], 'kebutuhan' => 10000, 'harga' => 6500],
             ['nama' => 'Cabai Merah', 'kategori' => 'pertanian', 'kode' => 'BRG-DEMO-CABAI', 'produksi' => [1400, 850], 'kebutuhan' => 900, 'harga' => 32000],
             ['nama' => 'Kopi', 'kategori' => 'perkebunan', 'kode' => 'BRG-DEMO-KOPI', 'produksi' => [300, 180], 'kebutuhan' => 500, 'harga' => 42000],
