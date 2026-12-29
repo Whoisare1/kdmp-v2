@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Gudang\KartuStok;
 use App\Models\Gudang\Stok;
+use App\Models\Master\Barang;
+use App\Services\Gudang\StokMinimumNotificationService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -37,6 +39,7 @@ class StokService
             $createdBy,
             $tanggal,
         ): KartuStok {
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, $barangId);
             $stok = Stok::query()
                 ->where('id_gudang', $gudangId)
                 ->where('id_barang', $barangId)
@@ -72,6 +75,7 @@ class StokService
                     'updated_at' => now(),
                 ],
             );
+            self::notifikasiJikaMencapaiMinimum($entitasId, $barangId, $qtyTersediaSebelum);
 
             return KartuStok::create([
                 'id_entitas' => $entitasId,
@@ -119,6 +123,7 @@ class StokService
             $idBatch,
             $izinkanBatchKedaluwarsa,
         ): KartuStok {
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, $barangId);
             $stok = Stok::query()
                 ->where('id_gudang', $gudangId)
                 ->where('id_barang', $barangId)
@@ -157,6 +162,7 @@ class StokService
                     'nilai_persediaan' => $nilaiBaru,
                     'updated_at' => now(),
                 ]);
+            self::notifikasiJikaMencapaiMinimum($entitasId, $barangId, $qtyTersediaSebelum);
 
             $kartuStok = KartuStok::create([
                 'id_entitas' => $entitasId,
@@ -194,10 +200,18 @@ class StokService
 
     public function tersedia(int $gudangId, int $barangId): string
     {
-        return (string) (DB::table('stok')
+        $stok = DB::table('stok')
             ->where('id_gudang', $gudangId)
             ->where('id_barang', $barangId)
-            ->value('qty_on_hand') ?? '0');
+            ->first(['qty_on_hand', 'qty_reserved']);
+
+        if (! $stok) {
+            return '0';
+        }
+
+        $tersedia = bcsub((string) $stok->qty_on_hand, (string) ($stok->qty_reserved ?? '0'), 4);
+
+        return bccomp($tersedia, '0', 4) > 0 ? $tersedia : '0';
     }
 
     public function sesuaikanOpname(
@@ -216,6 +230,7 @@ class StokService
             $opnameId,
             $createdBy,
         ): array {
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, $barangId);
             $stok = Stok::query()
                 ->where('id_gudang', $gudangId)
                 ->where('id_barang', $barangId)
@@ -262,6 +277,7 @@ class StokService
                     'updated_at' => now(),
                 ],
             );
+            self::notifikasiJikaMencapaiMinimum($entitasId, $barangId, $qtyTersediaSebelum);
 
             $kartuStok = KartuStok::create([
                 'id_entitas' => $entitasId,
@@ -336,6 +352,7 @@ class StokService
 
         DB::beginTransaction();
         try {
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, $idBarang);
             $where = ['id_gudang' => $idGudang, 'id_barang' => $idBarang];
 
             $stok = DB::table('stok')->where($where)->first();
@@ -366,6 +383,7 @@ class StokService
                 'hpp_rata2' => $hppBaru,
                 'nilai_persediaan' => $qtyBaru * $hppBaru,
             ]);
+            self::notifikasiJikaMencapaiMinimum($entitasId, $idBarang, $qtyTersediaSebelum);
 
             $stok = Stok::where($where)->firstOrFail();
 
@@ -425,6 +443,7 @@ class StokService
         int $idBarang,
         float $qtyKeluar,
         int $idReferencePenjualan,
+        string $refTipe = 'PENJUALAN',
     ): Stok {
         if ($qtyKeluar <= 0) {
             throw new \Exception('Qty keluar harus lebih besar dari 0.');
@@ -432,13 +451,15 @@ class StokService
 
         DB::beginTransaction();
         try {
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, $idBarang);
             // 1. Ambil stok
             $where = ['id_gudang' => $idGudang, 'id_barang' => $idBarang];
-            $stok = DB::table('stok')->where($where)->lockForUpdate()->firstOrFail();
+            $stok = Stok::query()->where($where)->lockForUpdate()->firstOrFail();
 
-            if ($stok->qty_on_hand < $qtyKeluar) {
+            $qtyTersedia = max(0.0, (float) $stok->qty_on_hand - (float) ($stok->qty_reserved ?? 0));
+            if ($qtyTersedia < $qtyKeluar) {
                 throw new \Exception(
-                    "Stok tidak cukup. On hand: {$stok->qty_on_hand}, permintaan: {$qtyKeluar}"
+                    "Stok tidak cukup. Tersedia: {$qtyTersedia}, permintaan: {$qtyKeluar}"
                 );
             }
 
@@ -457,13 +478,14 @@ class StokService
             $nilaiKeluar = $qtyKeluar * $hppPakai;
 
             // 3. Update qty, TIDAK update HPP
-            $qtyBaru = $stok->qty_on_hand - $qtyKeluar;
+            $qtyBaru = (float) $stok->qty_on_hand - $qtyKeluar;
             $nilaiPersediaanBaru = $qtyBaru * $hppPakai;
 
             DB::table('stok')->where($where)->update([
                 'qty_on_hand' => $qtyBaru,
                 'nilai_persediaan' => $nilaiPersediaanBaru,
             ]);
+            self::notifikasiJikaMencapaiMinimum($entitasId, $idBarang, $qtyTersediaSebelum);
 
             // 4. Create kartu stok
             $kartuStok = KartuStok::create([
@@ -472,7 +494,7 @@ class StokService
                 'id_barang' => $idBarang,
                 'tanggal' => now()->toDateString(),
                 'jenis_mutasi' => 'OUT',
-                'ref_tipe' => 'PENJUALAN',
+                'ref_tipe' => $refTipe,
                 'ref_id' => $idReferencePenjualan,
                 'qty_masuk' => 0,
                 'qty_keluar' => $qtyKeluar,
@@ -487,9 +509,11 @@ class StokService
                 $stokBatch->catatPengeluaran($kartuStok, $alokasiBatch);
             }
 
+            $stokSegar = Stok::query()->where($where)->firstOrFail();
+
             DB::commit();
 
-            return $stok;
+            return $stokSegar;
         } catch (\Exception $e) {
             DB::rollBack();
             throw $e;
@@ -519,6 +543,7 @@ class StokService
             }
 
             $where = ['id_gudang' => $kartu->id_gudang, 'id_barang' => $kartu->id_barang];
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang((int) $kartu->id_entitas, (int) $kartu->id_barang);
             $stok = Stok::query()->where($where)->lockForUpdate()->firstOrFail();
 
             // Reverse: stok sekarang - qty_masuk_di_kartu + qty_keluar_di_kartu
@@ -536,6 +561,7 @@ class StokService
                 'nilai_persediaan' => $nilaiPersediaanBaru,
                 'updated_at' => now(),
             ]);
+            self::notifikasiJikaMencapaiMinimum((int) $kartu->id_entitas, (int) $kartu->id_barang, $qtyTersediaSebelum);
 
             $kartu->update(['is_reversed' => true]);
 
@@ -598,6 +624,7 @@ class StokService
             $stokBatch = app(StokBatchService::class);
 
             foreach ($adjustments as $adj) {
+                $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, (int) $adj['id_barang']);
                 if ($stokBatch->pelacakanAktif($entitasId, (int) $adj['id_barang'])) {
                     throw new RuntimeException(
                         'Opname melalui jalur lama tidak dapat digunakan untuk barang dengan pelacakan batch aktif. '
@@ -617,6 +644,7 @@ class StokService
                     'nilai_persediaan' => $nilaiPersediaanBaru,
                     'updated_at' => now(),
                 ]);
+                self::notifikasiJikaMencapaiMinimum($entitasId, (int) $adj['id_barang'], $qtyTersediaSebelum);
 
                 $diff = (string) $adj['selisih'];
                 $absDiff = ltrim($diff, '-'); 
@@ -645,5 +673,58 @@ class StokService
             DB::rollBack();
             throw $e;
         }
+    }
+
+    private static function qtyTersediaEntitasBarang(int $entitasId, int $barangId): string
+    {
+        $total = '0';
+        $saldo = DB::table('stok')
+            ->join('gudang', 'gudang.id_gudang', '=', 'stok.id_gudang')
+            ->where('gudang.id_entitas', $entitasId)
+            ->where('stok.id_barang', $barangId)
+            ->get(['stok.qty_on_hand', 'stok.qty_reserved']);
+
+        foreach ($saldo as $stok) {
+            $tersedia = bcsub((string) $stok->qty_on_hand, (string) $stok->qty_reserved, 4);
+            if (bccomp($tersedia, '0', 4) < 0) {
+                $tersedia = '0';
+            }
+            $total = bcadd($total, $tersedia, 4);
+        }
+
+        return $total;
+    }
+
+    private static function notifikasiJikaMencapaiMinimum(int $entitasId, int $barangId, string $qtySebelum): void
+    {
+        $pengaturan = DB::table('barang_per_koperasi')
+            ->where('id_entitas', $entitasId)
+            ->where('id_barang', $barangId)
+            ->first(['stok_minimum', 'stok_maksimum']);
+        $stokMinimum = $pengaturan?->stok_minimum;
+        if ($stokMinimum === null || bccomp((string) $stokMinimum, '0', 4) <= 0) {
+            return;
+        }
+
+        $qtySesudah = self::qtyTersediaEntitasBarang($entitasId, $barangId);
+        if (
+            bccomp($qtySebelum, (string) $stokMinimum, 4) <= 0
+            || bccomp($qtySesudah, (string) $stokMinimum, 4) > 0
+        ) {
+            return;
+        }
+
+        $barang = Barang::query()->with('satuanDasar')->find($barangId);
+        app(StokMinimumNotificationService::class)->kirimKePerencanaan(
+            entitasId: $entitasId,
+            barangId: $barangId,
+            namaBarang: $barang?->nama_barang ?? 'Barang',
+            kodeSatuan: $barang?->satuanDasar?->kode_satuan ?? '',
+            qtyTersedia: $qtySesudah,
+            stokMinimum: (string) $stokMinimum,
+            stokMaksimum: $pengaturan->stok_maksimum === null
+                ? null
+                : (string) $pengaturan->stok_maksimum,
+        );
     }
 }

@@ -192,7 +192,7 @@
         }
     </style>
     <script>
-        window.APP_SUBMIT_URL = "{!! route('survei.public.masyarakat.store', array_merge(['token' => $token], request()->query())) !!}";
+        window.APP_SUBMIT_URL = @js(route('survei.public.masyarakat.store', array_merge(['token' => $token], request()->only(['id_masyarakat', 'redirect']))));
         window.KOPERASI_DESA_LIST = [
             @if(isset($daftarKoperasi) && $daftarKoperasi->isNotEmpty())
                 @foreach($daftarKoperasi as $kop)
@@ -505,10 +505,14 @@ document.addEventListener('DOMContentLoaded', function() {
             filtered.forEach(item => {
                 const el = document.createElement('div');
                 el.className = 'desa-dropdown-item';
-                el.innerHTML = `
-                    <div class="desa-item-title">${item.desa}</div>
-                    <div class="desa-item-sub">${item.koperasi || ''}</div>
-                `;
+                const titleEl = document.createElement('div');
+                titleEl.className = 'desa-item-title';
+                titleEl.textContent = item.desa || '';
+                const subEl = document.createElement('div');
+                subEl.className = 'desa-item-sub';
+                subEl.textContent = item.koperasi || '';
+                el.appendChild(titleEl);
+                el.appendChild(subEl);
                 el.addEventListener('click', () => {
                     selectDesa(item.desa);
                 });

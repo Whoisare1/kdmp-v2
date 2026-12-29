@@ -5,20 +5,85 @@
                 <span class="font-semibold text-sawah-700">Berhasil:</span> {{ session('status') }}
             </div>
         @endif
+        @if (session('success'))
+            <div class="rounded-sm border border-sawah-500/40 bg-sawah-100 px-4 py-3 text-sm text-ink-900">
+                <span class="font-semibold text-sawah-700">Berhasil:</span> {{ session('success') }}
+            </div>
+        @endif
         @if (session('error'))
             <div class="rounded-sm border border-merah-400/50 bg-merah-50 px-4 py-3 text-sm text-merah-800">
                 <span class="font-semibold">Gagal:</span> {{ session('error') }}
+            </div>
+        @endif
+        @if ($errors->any())
+            <div class="rounded-sm border border-merah-400/50 bg-merah-50 px-4 py-3 text-sm text-merah-800">
+                <span class="font-semibold">Pengajuan belum terkirim:</span>
+                <ul class="mt-1 list-inside list-disc">
+                    @foreach ($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
             </div>
         @endif
         <div>
             <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan Pengadaan</p>
             <h1 class="mt-1 font-display text-2xl font-semibold text-ink-900">Rekomendasi Pengadaan Desa</h1>
         </div>
+        <details class="rounded-sm border border-paper-300 bg-paper-50" open>
+            <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-display text-lg font-semibold text-ink-900">
+                <span>Permintaan Pengadaan Terbaru</span>
+                <span class="text-xs font-normal text-ink-600">{{ $permintaanPengadaan->count() }} PR · buka/tutup</span>
+            </summary>
+            <div class="border-t border-paper-300 p-4">
+            @if ($permintaanPengadaan->isEmpty() && $notifikasiPengadaan->isEmpty())
+                <p class="text-sm text-ink-600">Belum ada PR atau informasi pengadaan terbaru.</p>
+            @else
+                @if ($notifikasiPengadaan->isNotEmpty())
+                    <div class="mb-3 space-y-2">
+                        @foreach ($notifikasiPengadaan as $notifikasi)
+                            <a href="{{ $notifikasi->data['url'] ?? route('notifications.index') }}" class="block rounded-sm border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 hover:bg-amber-100">
+                                <span class="font-semibold">{{ $notifikasi->data['title'] ?? 'Informasi Gudang' }}</span>
+                                <span class="block text-xs">{{ $notifikasi->data['message'] ?? '' }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+            @if ($permintaanPengadaan->isNotEmpty())
+                <div class="mt-3 overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="border-b border-paper-300 text-xs text-ink-600">
+                            <tr>
+                                <th class="px-3 py-2">Kode PR</th>
+                                <th class="px-3 py-2">Barang</th>
+                                <th class="px-3 py-2">Gudang tujuan</th>
+                                <th class="px-3 py-2">Status</th>
+                                <th class="px-3 py-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($permintaanPengadaan as $pr)
+                                <tr class="border-b border-paper-200 last:border-0">
+                                    <td class="px-3 py-2 font-medium">{{ $pr->kode_permintaan }}</td>
+                                    <td class="px-3 py-2">{{ $pr->detail->first()?->barang?->nama_barang ?? '—' }}</td>
+                                    <td class="px-3 py-2">{{ $pr->gudang?->nama_gudang ?? '—' }}</td>
+                                    <td class="px-3 py-2">{{ $pr->status_label }}</td>
+                                    <td class="px-3 py-2 text-right">
+                                        <a href="{{ route('perencanaan.permintaan-pengadaan.show', $pr->id_permintaan) }}" class="font-semibold text-sawah-800 underline">Detail</a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+            @endif
+            </div>
+        </details>
         <section class="space-y-4">
             <div>
-                <h2 class="font-display text-xl font-semibold text-ink-900">Rekomendasi Surplus dan Defisit Antar-Desa</h2>
-                <p class="mt-1 text-sm text-ink-600">Setiap komoditas surplus atau defisit di desa Anda dapat dicocokkan dengan hasil berlawanan dari desa lain pada periode yang sama.</p>
-                <p class="mt-1 text-xs text-ink-600">Pilih desa pasangan, lalu klik <strong>Rekomendasikan ke Desa Lain</strong>. Pengajuan masuk ke antrean Admin Gudang untuk ditinjau. Keputusan hanya mengubah status; PR atau transaksi tidak dibuat.</p>
+                <h2 class="font-display text-xl font-semibold text-ink-900">Perencanaan Pengadaan Antar-Desa</h2>
+                <p class="mt-1 text-sm text-ink-600">Setiap komoditas surplus atau defisit di desa Anda dapat direkomendasikan ke semua desa yang memiliki kebutuhan berlawanan pada periode yang sama.</p>
+                <p class="mt-1 text-xs text-ink-600">Sistem mengirim penawaran ke desa-desa yang cocok. Desa pertama yang menyetujui menjadi pasangan terpilih; permintaan lain otomatis ditutup. Gudang tetap harus menyetujui sebelum rekomendasi diteruskan.</p>
             </div>
             @if ($calonPerencanaanSektor->isEmpty())
                 <div class="rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -63,12 +128,13 @@
                                                     $statusLabelSendiri = $milikSendiriDefisit ? 'Defisit' : 'Surplus';
                                                     $statusLabelPasangan = $milikSendiriDefisit ? 'Surplus' : 'Defisit';
                                                     $statusClassSendiri = $milikSendiriDefisit ? 'border-merah-200 bg-merah-50/60 text-merah-700' : 'border-sawah-200 bg-sawah-50/60 text-sawah-800';
-                                                    $calonBelumDiajukan = $rencana['calonSupplier']->filter(function ($calon) use ($milikSendiriDefisit, $hasil, $rekomendasiTerkini): bool {
+                                                    $calonBelumDiajukan = $rencana['calonSupplier']->filter(function ($calon) use ($milikSendiriDefisit, $hasil, $permintaanTerkini): bool {
                                                         $idDefisit = $milikSendiriDefisit ? $hasil->id_hasil : $calon->id_hasil;
                                                         $idSurplus = $milikSendiriDefisit ? $calon->id_hasil : $hasil->id_hasil;
-                                                        $pengajuan = $rekomendasiTerkini->get($idDefisit.'|'.$idSurplus);
+                                                        $kunciPermintaan = min($idDefisit, $idSurplus).'|'.max($idDefisit, $idSurplus);
+                                                        $permintaan = $permintaanTerkini->get($kunciPermintaan);
 
-                                                        return ! $pengajuan || $pengajuan->status === 'ditolak';
+                                                        return ! $permintaan || in_array($permintaan->status, ['ditolak', 'kadaluarsa'], true);
                                                     })->values();
                                                 @endphp
                                                 <div class="space-y-3 rounded-sm bg-paper-100/70 px-3 py-3 text-xs">
@@ -89,14 +155,25 @@
                                                                             @php
                                                                                 $idDefisitPasangan = $milikSendiriDefisit ? $hasil->id_hasil : $calonPasangan->id_hasil;
                                                                                 $idSurplusPasangan = $milikSendiriDefisit ? $calonPasangan->id_hasil : $hasil->id_hasil;
-                                                                                $pengajuanPasangan = $rekomendasiTerkini->get($idDefisitPasangan.'|'.$idSurplusPasangan);
+                                                                                $kunciPermintaan = min($idDefisitPasangan, $idSurplusPasangan).'|'.max($idDefisitPasangan, $idSurplusPasangan);
+                                                                                $permintaanPasangan = $permintaanTerkini->get($kunciPermintaan);
                                                                             @endphp
                                                                                 <span class="font-semibold">{{ $calonPasangan->wilayah?->nama ?? 'Desa lain' }}</span>
                                                                                 · {{ ucfirst($statusLabelPasangan) }} {{ number_format(abs((float) $calonPasangan->selisih), 2, ',', '.') }}
                                                                                 <span class="block text-[11px] text-ink-600">Kebutuhan {{ number_format((float) $calonPasangan->total_kebutuhan, 2, ',', '.') }} · Tersedia {{ number_format((float) $calonPasangan->total_ketersediaan, 2, ',', '.') }} · Periode {{ ucfirst(\App\Support\Perencanaan\PeriodeKalkulasi::fromMonth((int) $calonPasangan->bulan)) }} {{ $calonPasangan->tahun }}</span>
-                                                                            @if ($pengajuanPasangan && $pengajuanPasangan->status !== 'ditolak')
-                                                                                <span class="mt-1 inline-block rounded-sm px-2 py-1 font-semibold {{ $pengajuanPasangan->status === 'disetujui' ? 'bg-sawah-100 text-sawah-800' : 'bg-amber-50 text-amber-800' }}">
-                                                                                    {{ $pengajuanPasangan->status === 'disetujui' ? 'Disetujui Admin Gudang' : 'Menunggu Admin Gudang' }}
+                                                                            @if ($permintaanPasangan)
+                                                                                @php
+                                                                                    $labelStatus = match ($permintaanPasangan->status) {
+                                                                                        'terkirim' => 'Menunggu persetujuan kedua entitas',
+                                                                                        'disetujui' => 'Disetujui kedua entitas; menunggu Gudang melempar',
+                                                                                        'dilempar' => 'Sudah dilempar ke Penjualan/Pembelian',
+                                                                                        'kadaluarsa' => 'Kedaluwarsa',
+                                                                                        'ditolak' => 'Ditolak',
+                                                                                        default => ucfirst($permintaanPasangan->status),
+                                                                                    };
+                                                                                @endphp
+                                                                                <span class="mt-1 inline-block rounded-sm bg-amber-50 px-2 py-1 font-semibold text-amber-800">
+                                                                                    {{ $labelStatus }}
                                                                                 </span>
                                                                             @endif
                                                                         </li>
@@ -109,24 +186,28 @@
                                                     </div>
 
                                                     @if ($calonBelumDiajukan->isNotEmpty())
-                                                        <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.store') }}" class="flex flex-wrap items-end gap-2">
+                                                        <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.broadcast') }}" class="flex flex-wrap items-end gap-2">
                                                             @csrf
-                                                            @if ($milikSendiriDefisit)
-                                                                <input type="hidden" name="id_hasil_defisit" value="{{ $hasil->id_hasil }}">
-                                                            @else
-                                                                <input type="hidden" name="id_hasil_surplus" value="{{ $hasil->id_hasil }}">
-                                                            @endif
+                                                            <input type="hidden" name="id_hasil" value="{{ $hasil->id_hasil }}">
+                                                            <button type="submit" class="rounded-sm bg-sawah-700 px-4 py-2 font-semibold text-white shadow-sm hover:bg-sawah-800 focus:outline-none focus:ring-2 focus:ring-sawah-500 focus:ring-offset-2">
+                                                                Kirim ke semua desa yang cocok
+                                                            </button>
+                                                            <span class="text-[11px] text-ink-600">Desa pertama yang menyetujui akan dipilih otomatis.</span>
+                                                        </form>
+                                                        <form method="POST" action="{{ route('perencanaan.rekomendasi-pengadaan.ajukan-ke-gudang') }}" class="flex flex-wrap items-end gap-2">
+                                                            @csrf
+                                                            <input type="hidden" name="id_hasil_pengaju" value="{{ $hasil->id_hasil }}">
                                                             <label for="pasangan-{{ $hasil->id_hasil }}" class="grid gap-1 text-[11px] font-medium text-ink-700">
-                                                                Pilih desa dengan status {{ strtolower($statusLabelPasangan) }}
-                                                                <select id="pasangan-{{ $hasil->id_hasil }}" name="{{ $milikSendiriDefisit ? 'id_hasil_surplus' : 'id_hasil_defisit' }}" required class="min-w-60 rounded-sm border border-paper-300 bg-white px-2 py-2 text-xs text-ink-800">
-                                                                    <option value="">Pilih desa</option>
+                                                                    Pilih desa {{ $milikSendiriDefisit ? 'surplus' : 'defisit' }}
+                                                                    <select id="pasangan-{{ $hasil->id_hasil }}" name="id_hasil_penerima" required class="min-w-60 rounded-sm border border-paper-300 bg-white px-2 py-2 text-xs text-ink-800">
+                                                                        <option value="">Pilih desa</option>
                                                                     @foreach ($calonBelumDiajukan as $calonPasangan)
                                                                         <option value="{{ $calonPasangan->id_hasil }}">{{ $calonPasangan->wilayah?->nama ?? 'Desa lain' }} — {{ ucfirst($statusLabelPasangan) }} {{ number_format(abs((float) $calonPasangan->selisih), 2, ',', '.') }}</option>
                                                                     @endforeach
                                                                 </select>
                                                             </label>
                                                             <button type="submit" class="rounded-sm bg-merah-600 px-4 py-2 font-semibold text-white shadow-sm hover:bg-merah-700 focus:outline-none focus:ring-2 focus:ring-merah-500 focus:ring-offset-2">
-                                                                Rekomendasikan ke Desa Lain
+                                                                Ajukan pencocokan ke Gudang
                                                             </button>
                                                         </form>
                                                     @else

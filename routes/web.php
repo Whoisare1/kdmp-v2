@@ -1,11 +1,10 @@
 <?php
 
 use App\Http\Controllers\Akuntansi\AsetTetapController;
-use App\Http\Controllers\Akuntansi\ConfigShuController;
+use App\Http\Controllers\Akuntansi\DashboardController as AkuntansiDashboardController;
 use App\Http\Controllers\Akuntansi\JurnalController;
 use App\Http\Controllers\Akuntansi\LaporanController;
-use App\Http\Controllers\Akuntansi\TutupBulanController;
-use App\Http\Controllers\Akuntansi\TutupTahunController;
+use App\Http\Controllers\Akuntansi\TutupBukuController;
 use App\Http\Controllers\Akuntansi\SaldoAwalController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
@@ -19,6 +18,7 @@ use App\Http\Controllers\Gudang\KartuStokController;
 use App\Http\Controllers\Gudang\KerusakanBarangController;
 use App\Http\Controllers\Gudang\OpnameController;
 use App\Http\Controllers\Gudang\PermintaanAntarEntitasController;
+use App\Http\Controllers\Gudang\PermintaanPengadaanController as GudangPermintaanPengadaanController;
 use App\Http\Controllers\Gudang\PenerimaanBarangController;
 use App\Http\Controllers\Gudang\StokController;
 use App\Http\Controllers\Keuangan\HutangController;
@@ -39,7 +39,6 @@ use App\Http\Controllers\Master\GudangController as MasterGudangController;
 use App\Http\Controllers\Master\KasBankController;
 use App\Http\Controllers\Master\KomoditasController;
 use App\Http\Controllers\Master\EntitasController;
-use App\Http\Controllers\Master\PeriodeController;
 use App\Http\Controllers\Master\PihakController;
 use App\Http\Controllers\Master\SatuanController;
 use App\Http\Controllers\Master\PenggunaKoperasiController;
@@ -55,7 +54,6 @@ use App\Http\Controllers\Perencanaan\NeracaKomoditasController;
 use App\Http\Controllers\Perencanaan\PerbandinganHargaController;
 use App\Http\Controllers\Perencanaan\PermintaanPengadaanController;
 use App\Http\Controllers\Perencanaan\PotensiProduksiController;
-use App\Http\Controllers\Perencanaan\RekomendasiPengadaanDesaController;
 use App\Http\Controllers\Perencanaan\StandarKebutuhanController;
 use Illuminate\Support\Facades\Route;
 
@@ -73,17 +71,23 @@ Route::middleware('auth')->get('/home', function () {
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
-    Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+    Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:10,1')->name('login.store');
     Route::get('/register', [RegisterController::class, 'create'])->name('register');
-    Route::post('/register', [RegisterController::class, 'store'])->name('register.store');
+    Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:5,1')->name('register.store');
 });
 
 // ===== Modul Survei Lapangan KDMP =====
 require __DIR__ . '/survei.php';
+require __DIR__ . '/sistemsurvei.php';
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/notifikasi', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications.index');
+    Route::patch('/notifikasi/dibaca-semua', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead'])
+        ->name('notifications.read-all');
+    Route::patch('/notifikasi/{id}/dibaca', [\App\Http\Controllers\NotificationController::class, 'markAsRead'])
+        ->name('notifications.read');
 
     // ===== Modul Master Komoditas, Pendataan Desa, dan Laporan =====
     require __DIR__ . '/routes_pendataan_laporan.php';
@@ -104,11 +108,14 @@ Route::middleware('auth')->group(function () {
             ->name('barang.stok-minimum.index');
         Route::patch('barang/stok-minimum/{idBarang}', [\App\Http\Controllers\Master\StokMinimumBarangController::class, 'update'])
             ->name('barang.stok-minimum.update');
+        Route::get('barang/hubungkan', [BarangController::class, 'hubungkan'])
+            ->name('barang.hubungkan.create');
+        Route::post('barang/hubungkan', [BarangController::class, 'storeHubungkan'])
+            ->name('barang.hubungkan.store');
         Route::resource('barang', BarangController::class);
         Route::resource('pihak', PihakController::class);
         Route::resource('kas-bank', KasBankController::class);
         Route::resource('gudang', MasterGudangController::class);
-        Route::resource('periode', PeriodeController::class)->only(['index', 'store', 'edit', 'update']);
         Route::resource('coa', CoaController::class);
         Route::resource('pengguna', PenggunaKoperasiController::class)->middleware('peran:manajer');
     });
@@ -131,6 +138,10 @@ Route::middleware('auth')->group(function () {
             ->only(['index', 'show']);
         Route::resource('neraca-komoditas', NeracaKomoditasController::class)
             ->only(['index', 'show']);
+        Route::post('rekomendasi-pengadaan/siarkan', [PermintaanAntarEntitasController::class, 'broadcast'])
+            ->name('rekomendasi-pengadaan.broadcast');
+        Route::post('rekomendasi-pengadaan/ajukan-ke-gudang', [PermintaanAntarEntitasController::class, 'store'])
+            ->name('rekomendasi-pengadaan.ajukan-ke-gudang');
         Route::post('neraca-komoditas/{hasil}/ajukan-ke-gudang', [NeracaKomoditasController::class, 'ajukanKeGudang'])
             ->name('neraca-komoditas.ajukan-ke-gudang');
         Route::get('laporan', [LaporanM2Controller::class, 'index'])->name('laporan.index');
@@ -139,32 +150,26 @@ Route::middleware('auth')->group(function () {
             ->name('rekomendasi-pengadaan.index');
         Route::get('permintaan-pengadaan/from-hasil/{hasil}', [PermintaanPengadaanController::class, 'fromHasil'])
             ->name('permintaan-pengadaan.from-hasil');
-        Route::post('rekomendasi-pengadaan', [RekomendasiPengadaanDesaController::class, 'store'])
-            ->name('rekomendasi-pengadaan.store');
-        Route::post('permintaan-pengadaan/{id}/setujui', [PermintaanPengadaanController::class, 'setujui'])
-            ->name('permintaan-pengadaan.setujui');
-        Route::post('permintaan-pengadaan/{id}/tolak', [PermintaanPengadaanController::class, 'tolak'])
-            ->name('permintaan-pengadaan.tolak');
+        Route::post('permintaan-pengadaan/{id}/ajukan', [PermintaanPengadaanController::class, 'ajukan'])
+            ->whereNumber('id')->name('permintaan-pengadaan.ajukan');
         Route::post('permintaan-pengadaan/{id}/draft', [PermintaanPengadaanController::class, 'kembalikanKeDraft'])
-            ->name('permintaan-pengadaan.draft');
+            ->whereNumber('id')->name('permintaan-pengadaan.draft');
         Route::resource('permintaan-pengadaan', PermintaanPengadaanController::class);
     });
 
     // ===== M4 â€” Gudang =====
     Route::prefix('gudang')->name('gudang.')->middleware('peran:admin_gudang')->group(function () {
         Route::get('/', [GudangDashboardController::class, 'index'])->name('index');
-        Route::get('rekomendasi-pengadaan', [RekomendasiPengadaanDesaController::class, 'inbox'])
-            ->name('rekomendasi-pengadaan.index');
-        Route::post('rekomendasi-pengadaan/{id}/setujui', [RekomendasiPengadaanDesaController::class, 'setujui'])
-            ->name('rekomendasi-pengadaan.setujui');
-        Route::post('rekomendasi-pengadaan/{id}/tolak', [RekomendasiPengadaanDesaController::class, 'tolak'])
-            ->name('rekomendasi-pengadaan.tolak');
         Route::get('pencocokan-surplus-defisit', [PencocokanSurplusDefisitController::class, 'index'])
             ->name('pencocokan-surplus-defisit.index');
+        Route::patch('permintaan-pengadaan/{id}/status', [GudangPermintaanPengadaanController::class, 'updateStatus'])
+            ->whereNumber('id')->name('permintaan-pengadaan.update-status');
         Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])
             ->name('permintaan-antar-entitas.store');
         Route::patch('permintaan-antar-entitas/{id}/status', [PermintaanAntarEntitasController::class, 'respond'])
             ->whereNumber('id')->name('permintaan-antar-entitas.respond');
+        Route::patch('permintaan-antar-entitas/{id}/lempar', [PermintaanAntarEntitasController::class, 'dispatch'])
+            ->whereNumber('id')->name('permintaan-antar-entitas.dispatch');
         Route::get('batch', [BatchController::class, 'index'])->name('batch.index');
         Route::patch('batch/{idBatch}/klasifikasikan-stok-awal', [BatchController::class, 'klasifikasikanStokAwal'])
             ->name('batch.klasifikasikan-stok-awal');
@@ -179,6 +184,8 @@ Route::middleware('auth')->group(function () {
 
     // ===== M5 Ã¢â‚¬â€ Pembelian =====
     Route::prefix('pembelian')->name('pembelian.')->middleware('peran:pembelian,admin_gudang')->group(function () {
+    Route::get('konsinyasi/create', [PembelianController::class, 'createKonsinyasi'])->name('konsinyasi.create');
+    Route::post('konsinyasi', [PembelianController::class, 'storeKonsinyasi'])->name('konsinyasi.store');
     Route::resource('pembelian', PembelianController::class);
     Route::get('pembelian/{pembelian}/invoice', [PembelianController::class, 'invoice'])
         ->name('pembelian.invoice');
@@ -215,8 +222,8 @@ Route::middleware('auth')->group(function () {
         Route::resource('retur', ReturPenjualanController::class);
     });
 
-    // ===== M7 â€” Konsinyasi Antar Desa =====
-    Route::prefix('konsinyasi')->name('konsinyasi.')->group(function () {
+    // ===== M7 — Konsinyasi Antar Desa =====
+    Route::prefix('konsinyasi')->name('konsinyasi.')->middleware('peran:admin_gudang')->group(function () {
         Route::get('pengiriman/{id}/posting', [PengirimanKonsinyasiController::class, 'postingPage'])
             ->name('pengiriman.posting-page');
         Route::post('pengiriman/{id}/posting', [PengirimanKonsinyasiController::class, 'posting'])
@@ -245,25 +252,18 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::prefix('akuntansi')->name('akuntansi.')->middleware(['peran:akuntan', 'idempotent'])->group(function () {
+        Route::get('dashboard', [AkuntansiDashboardController::class, 'index'])->name('dashboard');
+        Route::post('jurnal/posting-semua', [JurnalController::class, 'postingSemua'])->name('jurnal.posting-semua');
         Route::post('jurnal/proses-gudang', [JurnalController::class, 'prosesGudang'])->name('jurnal.proses-gudang');
-        Route::resource('jurnal', JurnalController::class)->only(['index', 'show']);
+        Route::resource('jurnal', JurnalController::class)->only(['index', 'show', 'store']);
         Route::post('jurnal/{id}/balik', [JurnalController::class, 'balik'])->name('jurnal.balik');
         Route::get('saldo-awal', [SaldoAwalController::class, 'index'])->name('saldo-awal.index');
         Route::post('saldo-awal', [SaldoAwalController::class, 'store'])->name('saldo-awal.store');
         Route::resource('aset-tetap', AsetTetapController::class);
-        // Pembagian SHU hanya untuk Koperasi; entitas lain dialokasikan otomatis saat Tutup Tahun.
-        Route::middleware(\App\Http\Middleware\HanyaKoperasi::class)->group(function () {
-            Route::resource('config-shu', ConfigShuController::class);
-        });
-
-        Route::get('tutup-bulan', [TutupBulanController::class, 'index'])->name('tutup-bulan.index');
-        Route::post('tutup-bulan', [TutupBulanController::class, 'store'])->name('tutup-bulan.store');
-        Route::get('tutup-tahun', [TutupTahunController::class, 'index'])->name('tutup-tahun.index');
-        Route::post('tutup-tahun', [TutupTahunController::class, 'store'])->name('tutup-tahun.store');
+        Route::get('tutup-buku', [TutupBukuController::class, 'index'])->name('tutup-buku.index');
+        Route::post('tutup-buku', [TutupBukuController::class, 'store'])->name('tutup-buku.store');
 
         Route::prefix('laporan')->name('laporan.')->group(function () {
-            Route::get('neraca-saldo', [LaporanController::class, 'neracaSaldo'])->name('neraca-saldo');
-            Route::get('neraca-saldo/export-csv', [LaporanController::class, 'exportNeracaSaldoCsv'])->name('neraca-saldo.export');
             Route::get('buku-besar', [LaporanController::class, 'bukuBesar'])->name('buku-besar');
             Route::get('neraca', [LaporanController::class, 'neraca'])->name('neraca');
             Route::get('neraca/export-csv', [LaporanController::class, 'exportNeracaCsv'])->name('neraca.export');

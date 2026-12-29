@@ -46,10 +46,10 @@ class DataAwalSeeder extends Seeder
             ['kode_unit_usaha' => 'SEMBAKO'],
             [
                 'nama_unit_usaha' => 'Sembako',
-                'kode_akun_persediaan' => '1123',
-                'kode_akun_pendapatan_anggota' => '411',
-                'kode_akun_pendapatan_non_anggota' => '412',
-                'kode_akun_hpp' => '511',
+                'kode_akun_persediaan' => '11231',
+                'kode_akun_pendapatan_anggota' => '41',
+                'kode_akun_pendapatan_non_anggota' => '41',
+                'kode_akun_hpp' => '431',
             ]
         );
 
@@ -57,10 +57,10 @@ class DataAwalSeeder extends Seeder
             ['kode_unit_usaha' => 'APOTEK'],
             [
                 'nama_unit_usaha' => 'Apotek',
-                'kode_akun_persediaan' => '1124',
-                'kode_akun_pendapatan_anggota' => '413',
-                'kode_akun_pendapatan_non_anggota' => '414',
-                'kode_akun_hpp' => '512',
+                'kode_akun_persediaan' => '11232',
+                'kode_akun_pendapatan_anggota' => '41',
+                'kode_akun_pendapatan_non_anggota' => '41',
+                'kode_akun_hpp' => '432',
             ]
         );
 
@@ -168,14 +168,8 @@ class DataAwalSeeder extends Seeder
                 ]
             );
 
-            // Pengganti sementara PeriodeService::bukaTahun(): 13 baris periode
-            // (bulan 1-12 operasional + bulan 13 penyesuaian), semua OPEN.
-            for ($bulan = 1; $bulan <= 13; $bulan++) {
-                DB::table('periode_akuntansi')->updateOrInsert(
-                    ['id_entitas' => $entitas->id_entitas, 'tahun' => 2026, 'bulan' => $bulan],
-                    ['status' => 'OPEN']
-                );
-            }
+            // Periode akuntansi sekarang dikelola langsung di tabel `periode_tutup`
+            // pada database akuntansi masing-masing entitas (kdmp_acc_{id}).
 
             $suffixDesa = strtolower(str_replace(' ', '', $desa['kode']));
             $daftarAkun = [

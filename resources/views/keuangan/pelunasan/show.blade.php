@@ -1,179 +1,156 @@
-<x-layouts.app
-    title="Detail Pelunasan — {{ $pelunasan->kode_pelunasan }}"
-    eyebrow="Keuangan"
->
+<x-layouts.akuntansi title="Detail Pelunasan — {{ $pelunasan->kode_pelunasan }}">
 
-    {{-- Flash message --}}
-    @if (session('success'))
-        <div class="mb-5 rounded-sm border border-sawah-200 bg-sawah-50 p-4 text-sm text-sawah-800">
-            {{ session('success') }}
-        </div>
-    @endif
+    <div class="mx-auto max-w-5xl space-y-5">
 
-    <div class="mx-auto max-w-4xl space-y-6">
-
-        {{-- ================================================================
-             Header Pelunasan
-        ================================================================ --}}
-        <div class="rounded-sm border border-paper-300 bg-paper-50 p-6">
-            <div class="mb-5 flex items-start justify-between gap-4">
-                <div>
-                    <p class="font-mono text-xs text-ink-500 uppercase tracking-wider">
-                        {{ $pelunasan->jenis === 'terima_piutang' ? 'Terima Pelunasan Piutang' : 'Bayar Hutang' }}
-                    </p>
-                    <h1 class="mt-1 text-xl font-bold text-ink-900">{{ $pelunasan->kode_pelunasan }}</h1>
-                </div>
-
+        {{-- ===== Header Banner Gelap ===== --}}
+        <x-ui.page-banner
+            :title="$pelunasan->kode_pelunasan"
+            :eyebrow="'Buku Keuangan · ' . ($pelunasan->jenis === 'terima_piutang' ? 'Terima Pelunasan Piutang' : 'Bayar Hutang')"
+            :subtitle="'Tanggal ' . $pelunasan->tanggal->format('d M Y') . ' · Pihak: ' . ($pelunasan->pihak->nama ?? '-')"
+        >
+            <x-slot:actions>
+                <a href="{{ route('keuangan.pelunasan.index') }}"
+                   class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
+                    &larr; Daftar Pelunasan
+                </a>
                 @if($pelunasan->status_posting === 'T')
-                    <span class="rounded-full bg-sawah-100 px-3 py-1 text-xs font-medium text-sawah-700">
-                        ✓ Posted — Jurnal #{{ $pelunasan->id_jurnal }}
-                    </span>
+                    <x-ui.status-badge status="posted" :label="'✓ Posted — Jurnal #' . $pelunasan->id_jurnal" />
+                    <a href="{{ route('akuntansi.jurnal.show', $pelunasan->id_jurnal) }}"
+                       class="inline-flex items-center gap-1.5 rounded-lg bg-merah-500 px-3.5 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-merah-600">
+                        Lihat Jurnal &rarr;
+                    </a>
                 @else
-                    <span class="rounded-full bg-paper-200 px-3 py-1 text-xs font-medium text-ink-600">
-                        Draft
-                    </span>
+                    <x-ui.status-badge status="draft" label="Draft" />
                 @endif
-            </div>
+            </x-slot:actions>
+        </x-ui.page-banner>
 
-            <dl class="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4 text-sm">
-                <div>
-                    <dt class="text-xs uppercase tracking-wider text-ink-500">Tanggal</dt>
-                    <dd class="mt-1 font-medium text-ink-900">{{ $pelunasan->tanggal->format('d M Y') }}</dd>
-                </div>
-                <div>
-                    <dt class="text-xs uppercase tracking-wider text-ink-500">Pihak</dt>
-                    <dd class="mt-1 font-medium text-ink-900">{{ $pelunasan->pihak->nama ?? '-' }}</dd>
-                </div>
-                <div>
-                    <dt class="text-xs uppercase tracking-wider text-ink-500">Kas / Bank</dt>
-                    <dd class="mt-1 font-medium text-ink-900">{{ $pelunasan->kasBank->nama ?? '-' }}</dd>
-                </div>
-                <div>
-                    <dt class="text-xs uppercase tracking-wider text-ink-500">Total Nilai</dt>
-                    <dd class="mt-1 text-lg font-bold text-ink-900">
-                        Rp {{ number_format($pelunasan->total_nilai, 2, ',', '.') }}
-                    </dd>
-                </div>
+        {{-- ===== KPI Ringkas ===== --}}
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <x-ui.kpi-card
+                label="Tanggal"
+                :value="$pelunasan->tanggal->format('d M Y')"
+                accent="blue"
+                :mono="false"
+            />
+            <x-ui.kpi-card
+                label="Pihak"
+                :value="$pelunasan->pihak->nama ?? '-'"
+                accent="teal"
+                :mono="false"
+            />
+            <x-ui.kpi-card
+                label="Kas / Bank"
+                :value="$pelunasan->kasBank->nama ?? '-'"
+                accent="amber"
+                :mono="false"
+            />
+            <x-ui.kpi-card
+                label="Total Nilai"
+                value="Rp {{ number_format($pelunasan->total_nilai, 2, ',', '.') }}"
+                accent="emerald"
+            />
+        </div>
+
+        {{-- ===== Rincian Transfer / Catatan ===== --}}
+        @if(($pelunasan->jenis === 'terima_piutang' && $pelunasan->transfer_penerima_rekening) || $pelunasan->catatan)
+            <div class="space-y-3">
                 @if($pelunasan->jenis === 'terima_piutang' && $pelunasan->transfer_penerima_rekening)
-                    <div class="col-span-2 rounded-sm border border-sky-200 bg-sky-50/70 p-3 sm:col-span-4">
-                        <dt class="font-semibold uppercase tracking-wider text-sky-900">Rincian Transfer Pelunasan</dt>
-                        <dd class="mt-2 grid gap-3 text-sky-950 sm:grid-cols-2">
+                    <div class="rounded-xl border border-paper-300 border-l-4 border-l-ink-700 bg-paper-100 p-4 text-xs">
+                        <p class="font-bold uppercase tracking-wider text-ink-900">Rincian Transfer Pelunasan</p>
+                        <div class="mt-2.5 grid gap-3 text-ink-900 sm:grid-cols-3">
                             <div>
-                                <p class="text-xs uppercase text-sky-800">Rekening pengirim</p>
-                                <p class="mt-1 font-medium">{{ $pelunasan->transfer_pengirim_nama }} · {{ $pelunasan->transfer_pengirim_bank }}</p>
-                                <p>{{ $pelunasan->transfer_pengirim_rekening }}</p>
+                                <p class="text-xs uppercase text-ink-700">Rekening Pengirim</p>
+                                <p class="mt-1 font-semibold">{{ $pelunasan->transfer_pengirim_nama }} · {{ $pelunasan->transfer_pengirim_bank }}</p>
+                                <p class="font-mono">{{ $pelunasan->transfer_pengirim_rekening }}</p>
                             </div>
                             <div>
-                                <p class="text-xs uppercase text-sky-800">Rekening penerima</p>
-                                <p class="mt-1 font-medium">{{ $pelunasan->transfer_penerima_nama }}</p>
-                                <p>{{ $pelunasan->transfer_penerima_rekening }}</p>
+                                <p class="text-xs uppercase text-ink-700">Rekening Penerima</p>
+                                <p class="mt-1 font-semibold">{{ $pelunasan->transfer_penerima_nama }}</p>
+                                <p class="font-mono">{{ $pelunasan->transfer_penerima_rekening }}</p>
                             </div>
-                            <div class="sm:col-span-2">
-                                <p class="text-xs uppercase text-sky-800">Referensi transfer</p>
-                                <p class="mt-1 break-all font-medium">{{ $pelunasan->transfer_no_referensi }}</p>
-                                <p class="mt-1 text-xs text-sky-800">
-                                    Dana dikonfirmasi diterima{{ $pelunasan->transfer_dikonfirmasi_pada ? ' pada '.$pelunasan->transfer_dikonfirmasi_pada->format('d M Y H:i') : '' }}
+                            <div>
+                                <p class="text-xs uppercase text-ink-700">Referensi Transfer</p>
+                                <p class="mt-1 break-all font-mono font-semibold">{{ $pelunasan->transfer_no_referensi }}</p>
+                                <p class="mt-1 text-sm text-ink-700">
+                                    Dikonfirmasi{{ $pelunasan->transfer_dikonfirmasi_pada ? ' pada '.$pelunasan->transfer_dikonfirmasi_pada->format('d M Y H:i') : '' }}
                                 </p>
                             </div>
-                        </dd>
+                        </div>
                     </div>
                 @endif
+
                 @if($pelunasan->catatan)
-                    <div class="col-span-2 sm:col-span-4">
-                        <dt class="text-xs uppercase tracking-wider text-ink-500">Catatan</dt>
-                        <dd class="mt-1 text-ink-800">{{ $pelunasan->catatan }}</dd>
+                    <div class="rounded-xl border border-paper-300 bg-white p-4 text-xs">
+                        <p class="font-semibold uppercase tracking-wider text-ink-600">Catatan</p>
+                        <p class="mt-1 text-ink-900">{{ $pelunasan->catatan }}</p>
                     </div>
                 @endif
-            </dl>
-        </div>
-
-        {{-- ================================================================
-             Alokasi Detail
-        ================================================================ --}}
-        <div class="rounded-sm border border-paper-300 bg-paper-50">
-            <div class="border-b border-paper-300 px-6 py-4">
-                <h2 class="text-sm font-semibold uppercase tracking-wider text-ink-700">
-                    Alokasi Pembayaran
-                </h2>
             </div>
-            <table class="w-full text-left text-sm">
-                <thead>
-                    <tr class="border-b border-paper-300 bg-paper-200/60 font-mono text-[11px] uppercase tracking-wide text-ink-600/70">
-                        <th class="px-4 py-3 font-medium">#</th>
-                        <th class="px-4 py-3 font-medium">Jenis</th>
-                        <th class="px-4 py-3 font-medium">Akun</th>
-                        <th class="px-4 py-3 font-medium">Sumber</th>
-                        <th class="px-4 py-3 text-right font-medium">Nilai Awal (Rp)</th>
-                        <th class="px-4 py-3 text-right font-medium">Dibayar Sekarang (Rp)</th>
-                        <th class="px-4 py-3 text-center font-medium">Status Akhir</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($pelunasan->detail as $i => $det)
-                        @php
-                            $ref = $det->piutang ?? $det->hutang;
-                            $tipe = $det->piutang ? 'Piutang' : 'Hutang';
-                        @endphp
-                        <tr class="border-b border-paper-200 last:border-0">
-                            <td class="px-4 py-3 text-ink-500">{{ $i + 1 }}</td>
-                            <td class="px-4 py-3">
-                                <span class="rounded-full px-2 py-0.5 text-xs {{ $tipe === 'Piutang' ? 'bg-sawah-100 text-sawah-700' : 'bg-merah-100 text-merah-700' }}">
-                                    {{ $tipe }}
-                                </span>
-                            </td>
-                            <td class="px-4 py-3 font-mono text-xs text-ink-600">{{ $ref->kode_akun ?? '-' }}</td>
-                            <td class="px-4 py-3 text-xs text-ink-600">{{ $ref->sumber_tipe ?? '-' }}</td>
-                            <td class="px-4 py-3 text-right text-ink-900">
-                                {{ $ref ? number_format($ref->nilai_awal, 2, ',', '.') : '-' }}
-                            </td>
-                            <td class="px-4 py-3 text-right font-medium text-ink-900">
-                                {{ number_format($det->nilai_bayar, 2, ',', '.') }}
-                            </td>
-                            <td class="px-4 py-3 text-center">
-                                @if($ref)
-                                    @if($ref->status === 'lunas')
-                                        <span class="rounded-full bg-sawah-100 px-2 py-0.5 text-xs text-sawah-700">Lunas</span>
-                                    @elseif($ref->status === 'sebagian')
-                                        <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">Sebagian</span>
-                                    @else
-                                        <span class="rounded-full bg-merah-100 px-2 py-0.5 text-xs text-merah-700">Belum Lunas</span>
-                                    @endif
-                                @endif
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-                <tfoot>
-                    <tr class="border-t border-paper-300 bg-paper-100">
-                        <td colspan="5" class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-ink-600">
-                            Total Dibayar
-                        </td>
-                        <td class="px-4 py-3 text-right text-base font-bold text-ink-900">
-                            Rp {{ number_format($pelunasan->total_nilai, 2, ',', '.') }}
-                        </td>
-                        <td></td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
+        @endif
 
-        {{-- ================================================================
-             Navigasi bawah
-        ================================================================ --}}
-        <div class="flex items-center justify-between">
-            <a href="{{ route('keuangan.pelunasan.index') }}"
-               class="text-sm text-merah-500 hover:underline">
-                ← Kembali ke Daftar Pelunasan
-            </a>
+        {{-- ===== Tabel Alokasi Pembayaran ===== --}}
+        <x-ui.data-table
+            title="Alokasi Pembayaran"
+            subtitle="Daftar piutang/hutang yang dilunasi pada transaksi ini"
+        >
+            <x-slot:head>
+                <tr>
+                    <th class="px-4 py-3 text-left">#</th>
+                    <th class="px-4 py-3 text-left">Jenis</th>
+                    <th class="px-4 py-3 text-left">Akun</th>
+                    <th class="px-4 py-3 text-left">Sumber</th>
+                    <th class="px-4 py-3 text-right">Nilai Awal (Rp)</th>
+                    <th class="px-4 py-3 text-right">Dibayar Sekarang (Rp)</th>
+                    <th class="px-4 py-3 text-center">Status Akhir</th>
+                </tr>
+            </x-slot:head>
 
-            @if($pelunasan->status_posting === 'T')
-                <a href="{{ route('akuntansi.jurnal.show', $pelunasan->id_jurnal) }}"
-                   class="text-sm text-ink-500 hover:text-merah-500 hover:underline">
-                    Lihat Jurnal #{{ $pelunasan->id_jurnal }} →
-                </a>
-            @endif
-        </div>
+            @foreach ($pelunasan->detail as $i => $det)
+                @php
+                    $ref = $det->piutang ?? $det->hutang;
+                    $tipe = $det->piutang ? 'Piutang' : 'Hutang';
+                @endphp
+                <tr>
+                    <td class="px-4 py-3 font-mono text-sm text-ink-600">{{ $i + 1 }}</td>
+                    <td class="px-4 py-3">
+                        <x-ui.status-badge :variant="$tipe === 'Piutang' ? 'success' : 'danger'" :label="$tipe" />
+                    </td>
+                    <td class="px-4 py-3 font-mono text-sm text-merah-600">{{ $ref->kode_akun ?? '-' }}</td>
+                    <td class="px-4 py-3 text-sm text-ink-700">{{ $ref->sumber_tipe ?? '-' }}</td>
+                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm tabular-nums">
+                        {{ $ref ? number_format($ref->nilai_awal, 2, ',', '.') : '-' }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-sm font-semibold tabular-nums">
+                        {{ number_format($det->nilai_bayar, 2, ',', '.') }}
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        @if($ref)
+                            @if($ref->status === 'lunas')
+                                <x-ui.status-badge status="lunas" label="Lunas" />
+                            @elseif($ref->status === 'sebagian')
+                                <x-ui.status-badge status="sebagian" label="Sebagian" />
+                            @else
+                                <x-ui.status-badge variant="danger" label="Belum Lunas" />
+                            @endif
+                        @endif
+                    </td>
+                </tr>
+            @endforeach
+
+            <x-slot:foot>
+                <tr class="text-xs">
+                    <td colspan="5" class="px-4 py-3 text-right uppercase tracking-wider text-ink-700">
+                        Total Dibayar
+                    </td>
+                    <td class="px-4 py-3 text-right font-mono text-sm font-bold tabular-nums text-merah-600">
+                        Rp {{ number_format($pelunasan->total_nilai, 2, ',', '.') }}
+                    </td>
+                    <td></td>
+                </tr>
+            </x-slot:foot>
+        </x-ui.data-table>
 
     </div>
 
-</x-layouts.app>
+</x-layouts.akuntansi>

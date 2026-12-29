@@ -1,31 +1,29 @@
-<x-layouts.app title="Catat Pelunasan" eyebrow="Keuangan">
+<x-layouts.akuntansi title="Catat Pelunasan">
 
-    <div class="mx-auto max-w-4xl">
+    <div class="mx-auto max-w-5xl">
 
-        <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-                <h1 class="text-2xl font-bold text-ink-900">Catat Pelunasan</h1>
-                <p class="text-sm text-ink-600">Penerimaan pembayaran piutang dari pembeli/anggota atau pembayaran hutang ke supplier.</p>
-            </div>
-            <div class="flex items-center gap-2">
-                <a href="{{ route('penjualan.pos') }}" class="rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm font-medium text-ink-700 shadow-2xs hover:bg-paper-100">
-                    &larr; Kembali ke Kasir (POS)
-                </a>
-                <a href="{{ route('keuangan.pelunasan.index') }}" class="rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm font-medium text-ink-700 shadow-2xs hover:bg-paper-100">
+        {{-- ===== Header Banner Gelap ===== --}}
+        <x-ui.page-banner
+            title="Catat Pelunasan"
+            eyebrow="Buku Keuangan · Form Pelunasan"
+            subtitle="Penerimaan pembayaran piutang dari pembeli/anggota atau pembayaran hutang ke supplier dengan alokasi tagihan otomatis."
+        >
+            <x-slot:actions>
+                @if(Route::has('penjualan.pos'))
+                    <a href="{{ route('penjualan.pos') }}"
+                       class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
+                        &larr; Kasir (POS)
+                    </a>
+                @endif
+                <a href="{{ route('keuangan.pelunasan.index') }}"
+                   class="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm font-medium text-paper-100 transition-colors hover:bg-ink-700 hover:text-white">
                     Riwayat Pelunasan
                 </a>
-            </div>
-        </div>
-
-        {{-- Error global --}}
-        @if (session('error'))
-            <div class="mb-5 rounded-sm border border-merah-200 bg-merah-50 p-4 text-sm text-merah-800">
-                {{ session('error') }}
-            </div>
-        @endif
+            </x-slot:actions>
+        </x-ui.page-banner>
 
         @if ($errors->any())
-            <div class="mb-5 rounded-sm border border-merah-200 bg-merah-50 p-4 text-sm text-merah-800">
+            <div class="mb-5 rounded-xl border border-merah-400 border-l-4 border-l-merah-500 bg-merah-50 p-4 text-sm text-merah-600">
                 <ul class="list-inside list-disc space-y-1">
                     @foreach ($errors->all() as $error)
                         <li>{{ $error }}</li>
@@ -38,26 +36,25 @@
             @csrf
             @idempotency
 
-            {{-- ============================================================
-                 BAGIAN 1: Header Transaksi
-            ============================================================ --}}
-            <div class="mb-6 rounded-sm border border-paper-300 bg-paper-50 p-6">
-                <h2 class="mb-5 text-sm font-semibold uppercase tracking-wider text-ink-700">
-                    Informasi Transaksi
-                </h2>
+            {{-- BAGIAN 1: Header Transaksi --}}
+            <div class="mb-5 rounded-xl border border-paper-300 bg-white p-5 shadow-xs sm:p-6">
+                <x-ui.section-header
+                    title="Informasi Transaksi"
+                    subtitle="Pilih jenis pelunasan, pihak terkait, dan rekening kas/bank."
+                />
 
-                <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
 
                     {{-- Jenis --}}
                     <div>
-                        <label for="jenis" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-600">
+                        <label for="jenis" class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">
                             Jenis Transaksi <span class="text-merah-500">*</span>
                         </label>
                         <select
                             id="jenis"
                             name="jenis"
                             required
-                            class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-merah-400 focus:outline-none @error('jenis') border-merah-400 @enderror"
+                            class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none @error('jenis') border-merah-500 @enderror"
                         >
                             <option value="">— Pilih jenis —</option>
                             <option value="terima_piutang" @selected(old('jenis', request('jenis')) === 'terima_piutang')>
@@ -71,7 +68,7 @@
 
                     {{-- Tanggal --}}
                     <div>
-                        <label for="tanggal" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-600">
+                        <label for="tanggal" class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">
                             Tanggal <span class="text-merah-500">*</span>
                         </label>
                         <input
@@ -80,42 +77,42 @@
                             name="tanggal"
                             value="{{ old('tanggal', date('Y-m-d')) }}"
                             required
-                            class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-merah-400 focus:outline-none @error('tanggal') border-merah-400 @enderror"
+                            class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none @error('tanggal') border-merah-500 @enderror"
                         >
                     </div>
 
                     {{-- Pihak --}}
                     <div>
-                        <label for="id_pihak" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-600">
+                        <label for="id_pihak" class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">
                             Pihak <span class="text-merah-500">*</span>
                         </label>
                         <select
                             id="id_pihak"
                             name="id_pihak"
                             required
-                            class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-merah-400 focus:outline-none @error('id_pihak') border-merah-400 @enderror"
+                            class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none @error('id_pihak') border-merah-500 @enderror"
                         >
                             <option value="">— Pilih pihak —</option>
                             @foreach ($pihaks as $pihak)
-                                <option value="{{ $pihak->id_pihak }}" @selected(old('id_pihak') == $pihak->id_pihak)>
+                                <option value="{{ $pihak->id_pihak }}" @selected(old('id_pihak', request('id_pihak')) == $pihak->id_pihak)>
                                     {{ $pihak->nama }}
                                     @if($pihak->jenis_pihak) ({{ $pihak->jenis_pihak }}) @endif
                                 </option>
                             @endforeach
                         </select>
-                        <p class="mt-1 text-xs text-ink-500">Pilih jenis dulu agar daftar piutang/hutang muncul di bawah.</p>
+                        <p class="mt-1 text-sm text-ink-700">Pilih jenis dulu agar daftar piutang/hutang terbuka muncul di bawah.</p>
                     </div>
 
                     {{-- Kas/Bank --}}
                     <div>
-                        <label for="id_kas_bank" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-600">
+                        <label for="id_kas_bank" class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">
                             Kas / Bank <span class="text-merah-500">*</span>
                         </label>
                         <select
                             id="id_kas_bank"
                             name="id_kas_bank"
                             required
-                            class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-merah-400 focus:outline-none @error('id_kas_bank') border-merah-400 @enderror"
+                            class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none @error('id_kas_bank') border-merah-500 @enderror"
                         >
                             <option value="">— Pilih kas/bank —</option>
                             @foreach ($kasBanks as $kas)
@@ -126,117 +123,110 @@
                         </select>
                     </div>
 
-                    <div id="rincian-transfer" class="hidden space-y-3 rounded-sm border border-sky-200 bg-sky-50/60 p-4 sm:col-span-2">
+                    {{-- Rincian Transfer Bank --}}
+                    <div id="rincian-transfer" class="hidden space-y-3 rounded-xl border border-paper-300 border-l-4 border-l-ink-700 bg-paper-100 p-4 sm:col-span-2">
                         <div>
-                            <h3 class="text-xs font-bold uppercase text-sky-950">Rincian Transfer Pelunasan</h3>
-                            <p class="mt-1 text-xs text-sky-800">Catat rekening pengirim dan referensi pembayaran. Rekening penerima mengikuti bank yang dipilih di atas.</p>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-ink-900">Rincian Transfer Pelunasan</h3>
+                            <p class="mt-1 text-sm text-ink-700">Catat rekening pengirim dan referensi pembayaran. Rekening penerima mengikuti bank yang dipilih di atas.</p>
                         </div>
                         <div class="grid gap-3 sm:grid-cols-2">
-                            <label class="block text-sm">
-                                <span class="mb-1 block text-xs font-semibold text-ink-700">Nama pengirim *</span>
-                                <input name="transfer_pengirim_nama" value="{{ old('transfer_pengirim_nama') }}" maxlength="150" class="rincian-transfer-input w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-sky-500 focus:outline-none">
+                            <label class="block text-xs">
+                                <span class="mb-1 block font-semibold text-ink-900">Nama pengirim *</span>
+                                <input name="transfer_pengirim_nama" value="{{ old('transfer_pengirim_nama') }}" maxlength="150" class="rincian-transfer-input w-full rounded-lg border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:outline-none">
                             </label>
-                            <label class="block text-sm">
-                                <span class="mb-1 block text-xs font-semibold text-ink-700">Bank pengirim *</span>
-                                <input name="transfer_pengirim_bank" value="{{ old('transfer_pengirim_bank') }}" maxlength="100" class="rincian-transfer-input w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-sky-500 focus:outline-none">
+                            <label class="block text-xs">
+                                <span class="mb-1 block font-semibold text-ink-900">Bank pengirim *</span>
+                                <input name="transfer_pengirim_bank" value="{{ old('transfer_pengirim_bank') }}" maxlength="100" class="rincian-transfer-input w-full rounded-lg border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:outline-none">
                             </label>
-                            <label class="block text-sm">
-                                <span class="mb-1 block text-xs font-semibold text-ink-700">Nomor rekening pengirim *</span>
-                                <input name="transfer_pengirim_rekening" value="{{ old('transfer_pengirim_rekening') }}" maxlength="50" class="rincian-transfer-input w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-sky-500 focus:outline-none">
+                            <label class="block text-xs">
+                                <span class="mb-1 block font-semibold text-ink-900">Nomor rekening pengirim *</span>
+                                <input name="transfer_pengirim_rekening" value="{{ old('transfer_pengirim_rekening') }}" maxlength="50" class="rincian-transfer-input w-full rounded-lg border border-paper-300 bg-white px-3 py-2 font-mono text-sm text-ink-900 focus:border-merah-500 focus:outline-none">
                             </label>
-                            <label class="block text-sm">
-                                <span class="mb-1 block text-xs font-semibold text-ink-700">Nomor referensi transfer *</span>
-                                <input name="transfer_no_referensi" value="{{ old('transfer_no_referensi') }}" maxlength="100" class="rincian-transfer-input w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 focus:border-sky-500 focus:outline-none">
+                            <label class="block text-xs">
+                                <span class="mb-1 block font-semibold text-ink-900">Nomor referensi transfer *</span>
+                                <input name="transfer_no_referensi" value="{{ old('transfer_no_referensi') }}" maxlength="100" class="rincian-transfer-input w-full rounded-lg border border-paper-300 bg-white px-3 py-2 font-mono text-sm text-ink-900 focus:border-merah-500 focus:outline-none">
                             </label>
                         </div>
-                        <label class="flex items-start gap-2 text-xs font-medium text-sky-950">
-                            <input id="transfer-dikonfirmasi" type="checkbox" name="transfer_dikonfirmasi" value="1" @checked(old('transfer_dikonfirmasi')) class="mt-0.5 rounded border-sky-300 text-sky-600 focus:ring-sky-500">
+                        <label class="flex items-start gap-2 text-sm font-medium text-ink-900">
+                            <input id="transfer-dikonfirmasi" type="checkbox" name="transfer_dikonfirmasi" value="1" @checked(old('transfer_dikonfirmasi')) class="mt-0.5 rounded border-paper-300 text-merah-600 focus:ring-merah-500">
                             <span>Saya telah memastikan dana masuk ke rekening penerima yang dipilih.</span>
                         </label>
                     </div>
 
                     {{-- Catatan --}}
                     <div class="sm:col-span-2">
-                        <label for="catatan" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-600">
+                        <label for="catatan" class="mb-1 block text-xs font-bold uppercase tracking-wider text-ink-700">
                             Catatan (opsional)
                         </label>
                         <textarea
                             id="catatan"
                             name="catatan"
                             rows="2"
-                            placeholder="Keterangan tambahan…"
-                            class="w-full rounded-sm border border-paper-300 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-400 focus:border-merah-400 focus:outline-none"
+                            placeholder="Keterangan tambahan..."
+                            class="w-full rounded-lg border border-paper-300 bg-paper-50 px-3 py-2 text-sm text-ink-900 focus:border-merah-500 focus:bg-white focus:outline-none"
                         >{{ old('catatan') }}</textarea>
                     </div>
-
                 </div>
             </div>
 
-            {{-- ============================================================
-                 BAGIAN 2: Tabel Piutang / Hutang Terbuka
-            ============================================================ --}}
-            <div class="mb-6 rounded-sm border border-paper-300 bg-paper-50">
-                <div class="flex items-center justify-between border-b border-paper-300 px-6 py-4">
-                    <h2 class="text-sm font-semibold uppercase tracking-wider text-ink-700" id="tabel-label">
+            {{-- BAGIAN 2: Tabel Piutang / Hutang Terbuka --}}
+            <div class="mb-5 overflow-hidden rounded-xl border border-paper-300 bg-white shadow-xs">
+                <div class="flex items-center justify-between border-b border-paper-300 px-5 py-3.5">
+                    <h2 class="border-l-[3px] border-merah-500 pl-2.5 text-sm font-bold text-ink-900" id="tabel-label">
                         Pilih Piutang / Hutang yang Dibayar
                     </h2>
-                    <span id="loading-indicator" class="hidden text-xs text-ink-500">Memuat data…</span>
+                    <span id="loading-indicator" class="hidden font-mono text-sm text-merah-600">Memuat data…</span>
                 </div>
 
-                {{-- Placeholder saat belum pilih pihak --}}
-                <div id="tabel-placeholder" class="px-6 py-10 text-center text-sm text-ink-600/50">
+                <div id="tabel-placeholder" class="px-6 py-10 text-center text-sm text-ink-600">
                     Pilih <strong>Jenis</strong> dan <strong>Pihak</strong> di atas untuk menampilkan daftar piutang/hutang terbuka.
                 </div>
 
-                {{-- Tabel akan di-inject oleh JS --}}
-                <div id="tabel-wrapper" class="hidden">
-                    <table class="w-full text-left text-sm">
-                        <thead>
-                            <tr class="border-b border-paper-300 bg-paper-200/60 font-mono text-[11px] uppercase tracking-wide text-ink-600/70">
-                                <th class="px-4 py-3 font-medium w-8">
+                <div id="tabel-wrapper" class="hidden custom-scrollbar overflow-x-auto">
+                    <table class="min-w-full border-collapse text-left text-sm">
+                        <thead class="border-b border-paper-300 bg-paper-50 text-xs font-bold uppercase tracking-wider text-ink-700">
+                            <tr>
+                                <th class="w-8 px-4 py-3">
                                     <input type="checkbox" id="check-all" class="rounded" title="Pilih semua">
                                 </th>
-                                <th class="px-4 py-3 font-medium">Sumber</th>
-                                <th class="px-4 py-3 font-medium">Tanggal</th>
-                                <th class="px-4 py-3 font-medium">Jatuh Tempo</th>
-                                <th class="px-4 py-3 text-right font-medium">Nilai Awal (Rp)</th>
-                                <th class="px-4 py-3 text-right font-medium">Sudah Dibayar (Rp)</th>
-                                <th class="px-4 py-3 text-right font-medium">Sisa (Rp)</th>
-                                <th class="px-4 py-3 text-right font-medium">Bayar Sekarang (Rp)</th>
+                                <th class="px-4 py-3">Sumber</th>
+                                <th class="px-4 py-3">Tanggal</th>
+                                <th class="px-4 py-3">Jatuh Tempo</th>
+                                <th class="px-4 py-3 text-right">Nilai Awal (Rp)</th>
+                                <th class="px-4 py-3 text-right">Sudah Dibayar (Rp)</th>
+                                <th class="px-4 py-3 text-right">Sisa (Rp)</th>
+                                <th class="px-4 py-3 text-right">Bayar Sekarang (Rp)</th>
                             </tr>
                         </thead>
-                        <tbody id="tabel-body">
+                        <tbody id="tabel-body" class="divide-y divide-paper-200">
                             {{-- Diisi oleh JS --}}
                         </tbody>
                     </table>
 
-                    {{-- Kosong --}}
-                    <div id="tabel-kosong" class="hidden px-6 py-10 text-center text-sm text-ink-600/50">
+                    <div id="tabel-kosong" class="hidden px-6 py-10 text-center text-sm text-ink-600">
                         Pihak ini tidak memiliki piutang/hutang yang belum lunas.
                     </div>
                 </div>
             </div>
 
-            {{-- ============================================================
-                 BAGIAN 3: Ringkasan & Submit
-            ============================================================ --}}
-            <div class="mb-6 flex items-center justify-between gap-4 rounded-sm border border-paper-300 bg-paper-100 px-6 py-4">
+            {{-- BAGIAN 3: Sticky Footer Ringkasan & Submit --}}
+            <div class="sticky bottom-0 z-20 flex flex-col gap-3 rounded-xl border border-paper-300 bg-paper-50/95 px-5 py-4 shadow-sm backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <p class="text-xs uppercase tracking-wider text-ink-500">Total Pembayaran</p>
-                    <p class="mt-0.5 text-xl font-bold text-ink-900" id="summary-total">Rp 0</p>
+                    <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Total Pembayaran</p>
+                    <p class="mt-0.5 font-mono text-xl font-bold tabular-nums text-merah-600" id="summary-total">Rp 0</p>
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center justify-end gap-2">
                     <a href="{{ route('keuangan.pelunasan.index') }}"
-                       class="rounded-sm border border-paper-300 px-4 py-2 text-sm text-ink-700 hover:border-merah-400 bg-white">
+                       class="rounded-lg border border-paper-300 bg-white px-4 py-2 text-sm font-semibold text-ink-700 hover:bg-paper-50">
                         Batal
                     </a>
                     <button
                         type="submit"
                         id="btn-submit"
                         disabled
-                        class="rounded-sm bg-merah-500 px-5 py-2 text-sm font-medium text-white hover:bg-merah-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        class="rounded-lg bg-merah-500 px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-merah-600 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                        Simpan & Posting Jurnal
+                        Simpan &amp; Posting Jurnal
                     </button>
                 </div>
             </div>
@@ -244,9 +234,6 @@
         </form>
     </div>
 
-    {{-- ====================================================================
-         JavaScript: AJAX load piutang/hutang + interaksi tabel
-    ==================================================================== --}}
     <script>
     (function () {
         const elJenis    = document.getElementById('jenis');
@@ -276,7 +263,7 @@
             elTransferDikonfirmasi.required = isBankReceipt;
         }
 
-        let rowData = []; // data JSON dari server
+        let rowData = [];
 
         function formatRp(num) {
             return 'Rp ' + num.toLocaleString('id-ID', { minimumFractionDigits: 2 });
@@ -313,35 +300,35 @@
 
             data.forEach(function (row, idx) {
                 const tr = document.createElement('tr');
-                tr.className = 'border-b border-paper-200 last:border-0 hover:bg-paper-100/50';
+                tr.className = 'hover:bg-paper-50';
 
                 const inputName = row.type === 'piutang'
                     ? `detail[${idx}][id_piutang]`
                     : `detail[${idx}][id_hutang]`;
 
                 const badgeWarna = row.status === 'belum_lunas'
-                    ? 'bg-merah-100 text-merah-700'
-                    : 'bg-amber-100 text-amber-700';
+                    ? 'bg-merah-100 text-merah-600'
+                    : 'bg-padi-100 text-padi-600';
 
                 tr.innerHTML = `
                     <td class="px-4 py-3">
                         <input type="checkbox" class="cb-baris rounded" data-idx="${idx}" data-sisa="${row.sisa}">
                         <input type="hidden" name="${inputName}" value="${row.id}">
                     </td>
-                    <td class="px-4 py-3 text-ink-800">
-                        <span class="rounded-full px-2 py-0.5 text-xs ${badgeWarna}">${row.sumber_tipe}</span>
-                        <span class="ml-1 font-mono text-xs text-ink-500">${row.kode_akun}</span>
+                    <td class="px-4 py-3 text-sm">
+                        <span class="rounded-full px-2 py-0.5 text-sm font-semibold ${badgeWarna}">${row.sumber_tipe}</span>
+                        <span class="ml-1 font-mono text-sm text-ink-600">${row.kode_akun}</span>
                     </td>
-                    <td class="px-4 py-3 text-ink-700">${row.tanggal}</td>
-                    <td class="px-4 py-3 text-ink-700">${row.jatuh_tempo}</td>
-                    <td class="px-4 py-3 text-right text-ink-900">${formatRp(row.nilai_awal)}</td>
-                    <td class="px-4 py-3 text-right text-ink-700">${formatRp(row.nilai_terbayar)}</td>
-                    <td class="px-4 py-3 text-right font-medium text-ink-900">${formatRp(row.sisa)}</td>
+                    <td class="px-4 py-3 font-mono text-sm text-ink-700">${row.tanggal}</td>
+                    <td class="px-4 py-3 font-mono text-sm text-ink-700">${row.jatuh_tempo}</td>
+                    <td class="px-4 py-3 text-right font-mono text-sm tabular-nums">${formatRp(row.nilai_awal)}</td>
+                    <td class="px-4 py-3 text-right font-mono text-sm tabular-nums text-ink-700">${formatRp(row.nilai_terbayar)}</td>
+                    <td class="px-4 py-3 text-right font-mono text-sm font-semibold tabular-nums">${formatRp(row.sisa)}</td>
                     <td class="px-4 py-3 text-right">
                         <input
                             type="number"
                             name="detail[${idx}][nilai_bayar]"
-                            class="input-nilai-bayar w-36 rounded-sm border border-paper-300 bg-white px-2 py-1 text-right text-sm focus:border-merah-400 focus:outline-none disabled:bg-paper-100 disabled:text-ink-400"
+                            class="input-nilai-bayar w-36 rounded-lg border border-paper-300 bg-white px-2.5 py-1 text-right font-mono text-sm tabular-nums text-ink-900 focus:border-merah-500 focus:outline-none disabled:bg-paper-50 disabled:text-ink-600"
                             min="0.01"
                             max="${row.sisa}"
                             step="0.01"
@@ -353,7 +340,6 @@
                 elBody.appendChild(tr);
             });
 
-            // Event: centang baris → aktifkan input
             document.querySelectorAll('.cb-baris').forEach(function (cb) {
                 cb.addEventListener('change', function () {
                     const idx  = this.dataset.idx;
@@ -367,7 +353,6 @@
                 });
             });
 
-            // Event: ubah nilai bayar → hitung ulang total
             document.querySelectorAll('.input-nilai-bayar').forEach(function (inp) {
                 inp.addEventListener('input', hitungTotal);
             });
@@ -375,7 +360,6 @@
             hitungTotal();
         }
 
-        // Check-all
         elCheckAll.addEventListener('change', function () {
             document.querySelectorAll('.cb-baris').forEach(function (cb) {
                 if (cb.checked !== elCheckAll.checked) {
@@ -429,7 +413,10 @@
         elPihak.addEventListener('change', loadTerbuka);
         elKasBank.addEventListener('change', syncRincianTransfer);
         syncRincianTransfer();
+        if (elJenis.value && elPihak.value) {
+            loadTerbuka();
+        }
     })();
     </script>
 
-</x-layouts.app>
+</x-layouts.akuntansi>

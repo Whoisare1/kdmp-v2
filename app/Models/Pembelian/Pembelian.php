@@ -2,7 +2,7 @@
 
 namespace App\Models\Pembelian;
 
-use App\Models\Akuntansi\JurnalHeader;
+use App\Models\Akuntansi\Jurnal;
 use App\Models\Concerns\BelongsToEntitas;
 use App\Models\Master\Gudang;
 use App\Models\Master\KasBank;
@@ -67,6 +67,6 @@ class Pembelian extends Model
 
     public function jurnal()
     {
-        return $this->belongsTo(JurnalHeader::class, 'id_jurnal', 'id_jurnal');
+        return $this->belongsTo(Jurnal::class, 'id_jurnal', 'id_jurnal');
     }
 }

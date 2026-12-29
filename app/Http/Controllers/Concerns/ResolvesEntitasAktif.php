@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Models\Tenant\Entitas;
+use App\Models\Tenant\Wilayah;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 trait ResolvesEntitasAktif
@@ -44,6 +45,17 @@ trait ResolvesEntitasAktif
     {
         $id = $this->entitasAktifId();
 
-        return $id ? Entitas::find($id) : null;
+        return $id ? Entitas::with('wilayah.parent.parent')->find($id) : null;
+    }
+
+    protected function desaAktif(): ?Wilayah
+    {
+        $entitas = $this->entitasAktif();
+
+        if ($entitas && $entitas->wilayah) {
+            return $entitas->wilayah;
+        }
+
+        return Wilayah::where('tingkat', 'desa')->with('parent.parent')->first();
     }
 }

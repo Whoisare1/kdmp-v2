@@ -8,6 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Primary key jurnal pada SQLite backup sudah valid; periksa information_schema hanya di MySQL.
+        if (DB::getDriverName() === 'sqlite') {
+            return;
+        }
+
         // Pastikan ID yang ada tidak duplikat.
         $headerDuplikat = DB::selectOne("
             SELECT COUNT(*) AS total

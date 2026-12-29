@@ -94,12 +94,15 @@ class PenggunaKoperasiController extends Controller
         $currentUser = auth()->user();
         $isSuperAdmin = $currentUser && $currentUser->isSuperAdmin();
 
+        $peranRule = Rule::exists('peran', 'id_peran')
+            ->where(fn ($q) => $q->where('kode', '!=', 'super_admin'));
+
         $rules = [
             'nama'        => ['required', 'string', 'max:100'],
             'email'       => ['required', 'email', 'max:150', 'unique:pengguna,email'],
             'password'    => ['required', 'string', 'min:8'],
             'peran_ids'   => ['required', 'array', 'min:1'],
-            'peran_ids.*' => ['exists:peran,id_peran'],
+            'peran_ids.*' => [$peranRule],
         ];
 
         if ($isSuperAdmin) {
@@ -164,13 +167,16 @@ class PenggunaKoperasiController extends Controller
 
         $user = $query->findOrFail($id);
 
+        $peranRule = Rule::exists('peran', 'id_peran')
+            ->where(fn ($q) => $q->where('kode', '!=', 'super_admin'));
+
         $rules = [
             'nama'        => ['required', 'string', 'max:100'],
             'email'       => ['required', 'email', 'max:150', Rule::unique('pengguna', 'email')->ignore($user->id)],
             'password'    => ['nullable', 'string', 'min:8'],
             'is_active'   => ['required', 'boolean'],
             'peran_ids'   => ['required', 'array', 'min:1'],
-            'peran_ids.*' => ['exists:peran,id_peran'],
+            'peran_ids.*' => [$peranRule],
         ];
 
         if ($isSuperAdmin) {

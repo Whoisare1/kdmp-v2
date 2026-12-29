@@ -14,30 +14,30 @@
         [
             'title' => 'Master Data',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
-            'match' => 'master.*',
-            'roles' => ['manajer'],
+            'match' => 'master.entitas.*,master.pengguna.*,master.kategori-komoditas.*,master.master-komoditas.*,master.item-komoditas.*,master.pihak.*,master.gudang.*',
+            'roles' => ['surveyor', 'manajer'],
             'items' => [
                 ['label' => 'Entitas', 'route' => 'master.entitas.index', 'match' => 'master.entitas.*', 'super_admin_only' => true],
                 ['label' => 'Kelola Staf', 'route' => 'master.pengguna.index', 'match' => 'master.pengguna.*', 'roles' => ['manajer']],
-                ['label' => 'Komoditas', 'route' => 'master.komoditas.index', 'match' => 'master.komoditas.*'],
-                ['label' => 'Satuan Ukur', 'route' => 'master.satuan.index', 'match' => 'master.satuan.*'],
-                ['label' => 'Barang', 'route' => 'master.barang.index', 'match' => 'master.barang.index,master.barang.create,master.barang.edit,master.barang.show'],
-                ['label' => 'Stok Minimum & Batch', 'route' => 'master.barang.stok-minimum.index', 'match' => 'master.barang.stok-minimum.*', 'roles' => ['manajer', 'admin_gudang']],
-                ['label' => 'Pihak/Mitra', 'route' => 'master.pihak.index', 'match' => 'master.pihak.*'],
-                ['label' => 'Gudang', 'route' => 'master.gudang.index', 'match' => 'master.gudang.*'],
-                ['label' => 'Kas & Bank', 'route' => 'master.kas-bank.index', 'match' => 'master.kas-bank.*'],
-                ['label' => 'Periode Akuntansi', 'route' => 'master.periode.index', 'match' => 'master.periode.*'],
-                ['label' => 'Chart of Accounts', 'route' => 'master.coa.index', 'match' => 'master.coa.*'],
+                ['label' => 'Kategori Komoditas', 'route' => 'master.kategori-komoditas.index', 'match' => 'master.kategori-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Master Komoditas', 'route' => 'master.master-komoditas.index', 'match' => 'master.master-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Item/Subjenis Komoditas', 'route' => 'master.item-komoditas.index', 'match' => 'master.item-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Pihak/Mitra', 'route' => 'master.pihak.index', 'match' => 'master.pihak.*', 'roles' => ['manajer']],
+                ['label' => 'Gudang', 'route' => 'master.gudang.index', 'match' => 'master.gudang.*', 'roles' => ['manajer']],
             ]
         ],
         [
             'title' => 'Survei & Pemetaan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>',
-            'match' => 'survei.*',
+            'match' => 'survei.*,pendataan.*',
             'roles' => ['surveyor', 'manajer'],
             'items' => [
-                ['label' => 'Pendataan Penduduk', 'route' => 'pendataan.penduduk.index', 'match' => 'pendataan.penduduk.*'],
-                ['label' => 'Profil Petani', 'route' => 'pendataan.petani.index', 'match' => 'pendataan.petani.*'],
+                ['label' => 'Dashboard Pendataan', 'route' => 'pendataan.dashboard', 'match' => 'pendataan.dashboard'],
+                ['label' => 'Data Penduduk', 'route' => 'pendataan.penduduk.index', 'match' => 'pendataan.penduduk.*'],
+                ['label' => 'Data Komoditas', 'route' => 'pendataan.komoditas.index', 'match' => 'pendataan.komoditas.*,pendataan.potensi.*'],
+                ['label' => 'Data Produsen', 'route' => 'pendataan.petani.index', 'match' => 'pendataan.petani.*,pendataan.petani-komoditas.*'],
+                ['label' => 'Rekapitulasi Desa', 'route' => 'pendataan.rekapitulasi', 'match' => 'pendataan.rekapitulasi*'],
+                ['label' => 'Survei', 'route' => 'pendataan.survei.index', 'match' => 'pendataan.survei.*'],
             ]
         ],
         [
@@ -50,8 +50,8 @@
                 ['label' => 'Data Dasar Desa', 'route' => 'perencanaan.demografi.index', 'match' => 'perencanaan.demografi.*,perencanaan.potensi-produksi.*'],
                 ['label' => 'Standar AKG', 'route' => 'perencanaan.standar-kebutuhan.index', 'match' => 'perencanaan.standar-kebutuhan.*'],
                 ['label' => 'Kalkulasi Kebutuhan Desa', 'route' => 'perencanaan.kebutuhan-komoditas.index', 'match' => 'perencanaan.kebutuhan-komoditas.*,perencanaan.neraca-komoditas.*'],
-                ['label' => 'Laporan Surplus Defisit', 'route' => 'perencanaan.laporan.index', 'match' => 'perencanaan.laporan.*'],
-                ['label' => 'Rekomendasi Pengadaan Antar-Desa', 'route' => 'perencanaan.rekomendasi-pengadaan.index', 'match' => 'perencanaan.rekomendasi-pengadaan.index,perencanaan.rekomendasi-pengadaan.store'],
+                ['label' => 'Report Surplus & Defisit', 'route' => 'perencanaan.laporan.index', 'match' => 'perencanaan.laporan.*'],
+                ['label' => 'Perencanaan Pengadaan', 'route' => 'perencanaan.rekomendasi-pengadaan.index', 'match' => 'perencanaan.rekomendasi-pengadaan.index'],
             ]
         ],
         [
@@ -61,8 +61,7 @@
             'roles' => ['admin_gudang', 'manajer'],
             'items' => [
                 ['label' => 'Dashboard Gudang', 'route' => 'gudang.index', 'match' => 'gudang.index'],
-                ['label' => 'Pencocokan Surplus-Defisit', 'route' => 'gudang.pencocokan-surplus-defisit.index', 'match' => 'gudang.pencocokan-surplus-defisit.*'],
-                ['label' => 'Persetujuan Rekomendasi', 'route' => 'gudang.rekomendasi-pengadaan.index', 'match' => 'gudang.rekomendasi-pengadaan.*', 'roles' => ['admin_gudang'], 'required_role' => 'admin_gudang'],
+                ['label' => 'Permintaan Pengadaan', 'route' => 'gudang.pencocokan-surplus-defisit.index', 'match' => 'gudang.pencocokan-surplus-defisit.*'],
                 ['label' => 'Posisi Stok', 'route' => 'gudang.stok.index', 'match' => 'gudang.stok.*'],
                 ['label' => 'Stok Minimum & Batch', 'route' => 'master.barang.stok-minimum.index', 'match' => 'master.barang.stok-minimum.*'],
                 ['label' => 'Penerimaan', 'route' => 'gudang.penerimaan.index', 'match' => 'gudang.penerimaan.*'],
@@ -80,6 +79,7 @@
             'items' => [
                 ['label' => 'Order Pembelian', 'route' => 'pembelian.pembelian.index', 'match' => 'pembelian.pembelian.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
                 ['label' => 'Retur Pembelian', 'route' => 'pembelian.retur.index', 'match' => 'pembelian.retur.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
+                ['label' => 'Pengambilan Konsinyasi', 'route' => 'pembelian.konsinyasi.create', 'match' => 'pembelian.konsinyasi.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
                 ['label' => 'Order Penjualan', 'route' => 'penjualan.penjualan.index', 'match' => 'penjualan.penjualan.*', 'roles' => ['kasir', 'manajer']],
                 ['label' => 'Retur Penjualan', 'route' => 'penjualan.retur.index', 'match' => 'penjualan.retur.*', 'roles' => ['kasir', 'manajer']],
             ]
@@ -92,6 +92,7 @@
             'items' => [
                 ['label' => 'Pengiriman', 'route' => 'konsinyasi.pengiriman.index', 'match' => 'konsinyasi.pengiriman.*'],
                 ['label' => 'Stok Konsinyasi', 'route' => 'konsinyasi.stok.index', 'match' => 'konsinyasi.stok.*'],
+                ['label' => 'Susut Konsinyasi', 'route' => 'konsinyasi.susut.index', 'match' => 'konsinyasi.susut.*'],
                 ['label' => 'Retur Konsinyasi', 'route' => 'konsinyasi.retur.index', 'match' => 'konsinyasi.retur.*'],
                 ['label' => 'Rekonsiliasi', 'route' => 'konsinyasi.rekonsiliasi.index', 'match' => 'konsinyasi.rekonsiliasi.*'],
                 ['label' => 'Setoran', 'route' => 'konsinyasi.setoran.index', 'match' => 'konsinyasi.setoran.*'],
@@ -100,51 +101,62 @@
         [
             'title' => 'Buku Keuangan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5z" /></svg>',
-            'match' => 'keuangan.*',
-            'roles' => ['akuntan', 'kasir', 'manajer'],
+            'match' => 'keuangan.piutang.*,keuangan.hutang.*,keuangan.pelunasan.*',
+            'roles' => ['akuntan', 'manajer'],
             'items' => [
                 ['label' => 'Piutang', 'route' => 'keuangan.piutang.index', 'match' => 'keuangan.piutang.*', 'roles' => ['akuntan', 'manajer']],
                 ['label' => 'Hutang', 'route' => 'keuangan.hutang.index', 'match' => 'keuangan.hutang.*', 'roles' => ['akuntan', 'manajer']],
                 ['label' => 'Pelunasan', 'route' => 'keuangan.pelunasan.index', 'match' => 'keuangan.pelunasan.*', 'roles' => ['akuntan', 'manajer']],
-                ['label' => 'Kas & Transaksi', 'route' => 'keuangan.kas-transaksi.index', 'match' => 'keuangan.kas-transaksi.*', 'roles' => ['akuntan', 'kasir', 'manajer']],
             ]
         ],
         [
             'title' => 'Akuntansi & Laporan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>',
-            'match' => 'akuntansi.*',
+            'match' => 'akuntansi.*,keuangan.kas-transaksi.*,master.coa.*',
             'roles' => ['akuntan', 'manajer'],
             'items' => [
+                ['label' => 'Dashboard Akuntansi', 'route' => 'akuntansi.dashboard', 'match' => 'akuntansi.dashboard'],
                 ['label' => 'Saldo Awal', 'route' => 'akuntansi.saldo-awal.index', 'match' => 'akuntansi.saldo-awal.*'],
-                ['label' => 'Jurnal', 'route' => 'akuntansi.jurnal.index', 'match' => 'akuntansi.jurnal.*'],
-                ['label' => 'Aset Tetap', 'route' => 'akuntansi.aset-tetap.index', 'match' => 'akuntansi.aset-tetap.*'],
-                ['label' => 'Tutup Bulan', 'route' => 'akuntansi.tutup-bulan.index', 'match' => 'akuntansi.tutup-bulan.*'],
-                ['label' => 'Tutup Tahun', 'route' => 'akuntansi.tutup-tahun.index', 'match' => 'akuntansi.tutup-tahun.*'],
-                ['label' => 'Neraca Saldo', 'route' => 'akuntansi.laporan.neraca-saldo', 'match' => 'akuntansi.laporan.neraca-saldo'],
+                ['label' => 'Transaksi Harian', 'route' => 'keuangan.kas-transaksi.index', 'match' => 'keuangan.kas-transaksi.*'],
+                ['label' => 'Jurnal Umum', 'route' => 'akuntansi.jurnal.index', 'match' => 'akuntansi.jurnal.*'],
                 ['label' => 'Buku Besar', 'route' => 'akuntansi.laporan.buku-besar', 'match' => 'akuntansi.laporan.buku-besar'],
                 ['label' => 'Neraca', 'route' => 'akuntansi.laporan.neraca', 'match' => 'akuntansi.laporan.neraca'],
                 ['label' => 'Laba Rugi', 'route' => 'akuntansi.laporan.laba-rugi', 'match' => 'akuntansi.laporan.laba-rugi'],
+                ['label' => 'Arus Kas', 'route' => 'akuntansi.laporan.arus-kas', 'match' => 'akuntansi.laporan.arus-kas'],
+                ['label' => 'Aset Tetap', 'route' => 'akuntansi.aset-tetap.index', 'match' => 'akuntansi.aset-tetap.*'],
+                ['label' => 'Tutup Buku', 'route' => 'akuntansi.tutup-buku.index', 'match' => 'akuntansi.tutup-buku.*'],
+                ['label' => 'Chart of Accounts', 'route' => 'master.coa.index', 'match' => 'master.coa.*'],
             ]
         ]
     ];
 @endphp
 
-<aside class="flex h-screen w-72 shrink-0 flex-col bg-ink-950 text-paper-100 shadow-xl z-50">
+<aside class="flex h-screen h-[100dvh] w-72 max-w-[85vw] sm:max-w-xs shrink-0 flex-col bg-ink-950 text-paper-100 shadow-xl z-50">
 
-    {{-- Logo --}}
-    <a href="{{ route('dashboard') }}" class="flex items-center gap-3 border-b border-ink-800 px-6 py-5 hover:bg-ink-900 transition-colors">
-        <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-padi-500 font-display text-lg font-bold text-ink-950 shadow-sm">
-            N
-        </span>
-        <div class="leading-tight">
-            <p class="font-display text-base font-semibold tracking-tight text-white">
-                Ngobar
-            </p>
-            <p class="text-[10px] text-paper-400 uppercase tracking-widest mt-0.5">
-                Barter & Pemetaan
-            </p>
-        </div>
-    </a>
+    {{-- Logo & Mobile Close --}}
+    <div class="flex items-center justify-between border-b border-ink-800 px-5 sm:px-6 py-4 sm:py-5">
+        <a href="{{ route('dashboard') }}" @click="if(isMobile) sidebarOpen = false" class="flex items-center gap-3 hover:opacity-90 transition-opacity min-w-0">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-padi-500 font-display text-lg font-bold text-ink-950 shadow-sm">
+                K
+            </span>
+            <div class="leading-tight min-w-0">
+                <p class="font-display text-base font-semibold tracking-tight text-white truncate">
+                    KDMP
+                </p>
+                <p class="text-[10px] text-paper-400 uppercase tracking-widest mt-0.5 truncate">
+                    Koperasi Desa Merah Putih
+                </p>
+            </div>
+        </a>
+        <button type="button"
+                @click="sidebarOpen = false"
+                class="lg:hidden p-1.5 text-paper-400 hover:text-white hover:bg-ink-800 rounded-lg focus:outline-none transition-colors shrink-0"
+                aria-label="Tutup menu navigasi">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </button>
+    </div>
 
     {{-- Navigation --}}
     <nav id="sidebar-nav" class="flex-1 overflow-y-auto px-4 py-5 custom-scrollbar">

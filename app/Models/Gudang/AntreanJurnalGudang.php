@@ -2,7 +2,7 @@
 
 namespace App\Models\Gudang;
 
-use App\Models\Akuntansi\JurnalHeader;
+use App\Models\Akuntansi\Jurnal;
 use App\Models\Concerns\BelongsToEntitas;
 use App\Models\Master\UnitUsaha;
 use Illuminate\Database\Eloquent\Model;
@@ -53,6 +53,6 @@ class AntreanJurnalGudang extends Model
 
     public function jurnal(): BelongsTo
     {
-        return $this->belongsTo(JurnalHeader::class, 'id_jurnal', 'id_jurnal');
+        return $this->belongsTo(Jurnal::class, 'id_jurnal', 'id_jurnal');
     }
 }

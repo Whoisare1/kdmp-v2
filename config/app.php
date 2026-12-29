@@ -43,6 +43,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Mode Demo Peran (Pintasan Switch Peran Tanpa Kata Sandi)
+    |--------------------------------------------------------------------------
+    |
+    | Secara default nonaktif pada lingkungan production agar endpoint
+    | /demo/switch-peran tidak dapat dimanfaatkan untuk bypass login.
+    | Di lokal/testing otomatis aktif kecuali APP_DEMO_MODE=false diset.
+    |
+    */
+
+    'demo_mode' => env('APP_DEMO_MODE') !== null
+        ? filter_var(env('APP_DEMO_MODE'), FILTER_VALIDATE_BOOLEAN)
+        : in_array(env('APP_ENV', 'production'), ['local', 'testing'], true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

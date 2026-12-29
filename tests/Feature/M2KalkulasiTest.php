@@ -213,10 +213,8 @@ class M2KalkulasiTest extends TestCase
             $response->assertDontSee('<details open', false);
             $response->assertSee('Kalkulasi & Neraca');
             $content = $response->getContent();
-            $this->assertLessThan(
-                strpos($content, 'Rekomendasi Pengadaan'),
-                strpos($content, 'Laporan Surplus Defisit')
-            );
+            $this->assertStringContainsString('Lihat rekomendasi pengadaan', $content);
+            $this->assertStringContainsString('Report Surplus &amp; Defisit', $content);
             $response->assertDontSee('Jalankan Kalkulasi Desa Saya');
         });
     }
@@ -232,9 +230,9 @@ class M2KalkulasiTest extends TestCase
         ]));
 
         $response->assertStatus(200);
-        $response->assertSee('Laporan Rekapitulasi Neraca Komoditas Pangan');
-        $response->assertSee('LAPORAN KALKULASI');
-        $response->assertSee('Cetak / Ekspor PDF');
+        $response->assertSee('Report Surplus & Defisit');
+        $response->assertSee('Hasil kalkulasi terbaru');
+        $response->assertSee('Tampilkan');
     }
 
     public function test_detail_kebutuhan_komoditas_dapat_diakses(): void

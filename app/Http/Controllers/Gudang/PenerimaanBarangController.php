@@ -134,10 +134,17 @@ class PenerimaanBarangController extends ModuleCrudController
             ->where('is_active', true)
             ->orderBy('nama')
             ->get();
+        $barangPoIds = $pembelianTersedia
+            ->flatMap(fn (array $pilihan) => collect($pilihan['items'])->pluck('id_barang'))
+            ->unique()
+            ->values();
         $barangQuery = Barang::query()
             ->with(['satuanDasar', 'konversiSatuan.satuan'])
-            ->forEntitas($entitasId)
             ->where('is_active', true)
+            ->where(function ($query) use ($entitasId, $barangPoIds): void {
+                $query->forEntitas($entitasId)
+                    ->orWhereIn('master_barang.id_barang', $barangPoIds);
+            })
             ->orderBy('nama_barang');
         if ($pembelianTerpilih) {
             $barangQuery->whereIn('id_barang', collect($poItems)->pluck('id_barang'));
@@ -152,21 +159,27 @@ class PenerimaanBarangController extends ModuleCrudController
         return view('gudang.penerimaan.create', [
             'gudang' => $gudang,
             'pihak' => $pihak,
-            'pembelianData' => $pembelianList->map(fn (Pembelian $pb) => [
-                'id' => $pb->id_pembelian,
-                'kode' => $pb->kode_pembelian,
-                'tanggal' => $pb->tanggal_transaksi?->format('Y-m-d'),
-                'idGudang' => $pb->id_gudang,
-                'idPihak' => $pb->id_pihak,
-                'pihakNama' => $pb->pihak?->nama ?? '-',
-                'total' => (float) $pb->total_pembelian,
-                'items' => $pb->detail->map(fn ($detail) => [
-                    'id_barang' => $detail->id_barang,
-                    'id_satuan_input' => $detail->id_satuan_input,
-                    'qty' => (float) $detail->qty_input,
-                    'harga_satuan' => (float) $detail->harga_satuan_input,
-                ])->values(),
-            ])->values(),
+            'pembelianData' => $pembelianTersedia->map(function (array $pilihan): array {
+                $pb = $pilihan['pembelian'];
+
+                return [
+                    'id' => $pb->id_pembelian,
+                    'kode' => $pb->kode_pembelian,
+                    'tanggal' => $pb->tanggal_transaksi?->format('Y-m-d'),
+                    'idGudang' => $pb->id_gudang,
+                    'idPihak' => $pb->id_pihak,
+                    'pihakNama' => $pb->pihak?->nama ?? '-',
+                    'total' => (float) $pb->total_pembelian,
+                    'items' => collect($pilihan['items'])->map(fn (array $item) => [
+                        'id_barang' => $item['id_barang'],
+                        'id_satuan_input' => $item['id_satuan_dasar'],
+                        'qty' => (float) $item['sisa'],
+                        'faktor_konversi' => '1',
+                        'qty_layak' => (float) $item['sisa'],
+                        'harga_satuan' => (float) $item['harga_satuan_dasar'],
+                    ])->values(),
+                ];
+            })->values(),
             'barangData' => $barang->map(fn (Barang $item) => [
                 'id' => $item->id_barang,
                 'kode' => $item->kode_barang,
@@ -259,12 +272,10 @@ class PenerimaanBarangController extends ModuleCrudController
             'detail.barang.satuanDasar',
             'detail.satuanInput',
             'antreanJurnal.unitUsaha',
+            'antreanJurnal.jurnal',
         ];
         if (Schema::hasTable('penerimaan_batch_detail')) {
             $relations[] = 'detail.batchDetails.batch';
-        }
-        if (Schema::hasTable('antrean_jurnal_gudang')) {
-            $relations[] = 'antreanJurnal.jurnal';
         }
         $item = PenerimaanBarang::query()->with($relations)->findOrFail($id);
 
@@ -313,7 +324,7 @@ class PenerimaanBarangController extends ModuleCrudController
         $kodePenerimaan = $data['kode_penerimaan'];
         $sumberPenerimaan = $data['sumber_penerimaan']
             ?? (! empty($data['id_pembelian']) ? 'pembelian' : 'non_pembelian');
-        $idPembelian = ! empty($data['id_pembelian'])
+        $idPembelian = $sumberPenerimaan === 'pembelian' && ! empty($data['id_pembelian'])
             ? (int) $data['id_pembelian']
             : null;
 
@@ -330,6 +341,11 @@ class PenerimaanBarangController extends ModuleCrudController
                 if (! $pembelian || ! in_array($pembelian->status, ['disetujui', 'diterima'], true)) {
                     throw ValidationException::withMessages([
                         'id_pembelian' => 'Pembelian tidak ditemukan pada entitas aktif atau statusnya tidak dapat diterima Gudang.',
+                    ]);
+                }
+                if (! $pembelian->id_jurnal) {
+                    throw ValidationException::withMessages([
+                        'id_pembelian' => "Pembelian #{$pembelian->kode_pembelian} belum memiliki jurnal akuntansi.",
                     ]);
                 }
                 if ((int) $pembelian->id_gudang !== (int) $data['id_gudang']) {

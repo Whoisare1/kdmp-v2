@@ -122,9 +122,19 @@ Route::middleware(['auth', 'peran:surveyor'])->group(function () use ($cSurvei) 
             : $cSurvei . 'ProdusenDesaController';
         Route::resource('produsen', $cProdusen);
 
-        // Hapus entri komoditas produksi dari halaman admin
+        // Hapus entri komoditas produksi dari halaman admin (terbatas sesuai wilayah entitas)
         Route::delete('produksi/{id}', function (int $id) {
-            $item = \App\Models\Survei\ProduksiProdusen::findOrFail($id);
+            $user = auth()->user();
+            $item = \App\Models\Survei\ProduksiProdusen::with('sesi')->findOrFail($id);
+
+            if ($user && ! $user->isSuperAdmin()) {
+                $idWilayahUser = $user->entitas?->id_wilayah;
+                $idWilayahItem = $item->id_wilayah ?? $item->sesi?->id_wilayah;
+                if (! $idWilayahUser || (int) $idWilayahItem !== (int) $idWilayahUser) {
+                    abort(403, 'Akses ditolak. Anda tidak dapat menghapus data produksi milik wilayah lain.');
+                }
+            }
+
             $item->delete();
             return redirect()->route('survei.produsen.index')->with('success', 'Data komoditas berhasil dihapus.');
         })->name('produksi.destroy');

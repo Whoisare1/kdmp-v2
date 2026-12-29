@@ -30,7 +30,7 @@ class PembelianController extends ModuleCrudController
     protected array $withRelations = ['pihak', 'unitUsaha', 'gudang', 'kasBank', 'detail.barang.satuanDasar', 'detail.satuanInput'];
 
     // TEMPORARY: nonaktifkan syarat modal/saldo awal selama uji coba Pembelian.
-    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = true;
+    private const REQUIRE_INITIAL_BALANCE_FOR_PURCHASE = false;
 
     public function index(Request $request): View
     {
@@ -101,7 +101,7 @@ class PembelianController extends ModuleCrudController
     {
         // 1. Cek apakah ada Setoran Simpanan Pokok di simpanan_anggota,
         //    atau jurnal ber-kode SPK, atau transaksi kas masuk ke akun modal simpanan pokok (311)
-        if (Schema::hasTable('simpanan_anggota')) {
+        try {
             $adaSimpanan = DB::table('simpanan_anggota')
                 ->where('id_entitas', $idEntitas)
                 ->where('jenis', 'pokok')
@@ -110,57 +110,46 @@ class PembelianController extends ModuleCrudController
             if ($adaSimpanan) {
                 return true;
             }
+        } catch (\Throwable) {
         }
 
-        $adaJurnalSpk = DB::table('jurnal_header')
-            ->where('id_entitas', $idEntitas)
-            ->where('status', 'POSTED')
-            ->where('kode_transaksi', 'SPK')
-            ->exists();
+        try {
+            if (Schema::hasTable('kas_transaksi')) {
+                $adaKasSimpanan = DB::table('kas_transaksi')
+                    ->where('id_entitas', $idEntitas)
+                    ->where('jenis', 'masuk')
+                    ->where('kode_akun_lawan', 'like', '31%')
+                    ->exists();
 
-        if ($adaJurnalSpk) {
-            return true;
+                if ($adaKasSimpanan) {
+                    return true;
+                }
+            }
+        } catch (\Throwable) {
         }
 
-        if (Schema::hasTable('kas_transaksi')) {
-            $adaKasSimpanan = DB::table('kas_transaksi')
-                ->where('id_entitas', $idEntitas)
-                ->where('jenis', 'masuk')
-                ->where('kode_akun_lawan', 'like', '311%')
+        // 2. Cek langsung ke database akuntansi tenant (TANPA v_saldo_berjalan / SUM):
+        //    - Saldo akun induk 111 (Kas & Bank) di buku_besar > 0 (hasil rollup SP)
+        //    - Atau sudah ada jurnal Saldo Awal (sumber = 'SA') / Simpanan Pokok (SPK)
+        try {
+            $saldoKasInduk = \App\Services\TenantAkuntansiService::getSaldoAkun($idEntitas, ['111'])['111'] ?? 0.0;
+            if ($saldoKasInduk > 0) {
+                return true;
+            }
+
+            $adaJurnalModalAtauSa = DB::connection('akuntansi')->table('jurnal')
+                ->where('status_posting', 1)
+                ->where(function ($q) {
+                    $q->where('sumber', 'SA')
+                      ->orWhere('nota', 'like', 'SPK%');
+                })
                 ->exists();
 
-            if ($adaKasSimpanan) {
+            if ($adaJurnalModalAtauSa) {
                 return true;
             }
-        }
-
-        // 2. Cek apakah ada Saldo Awal Kas (Jurnal JOP / jenis SALDO_AWAL dengan debet akun kas 111%)
-        $adaSaldoAwalKas = DB::table('jurnal_header as jh')
-            ->join('jurnal_detail as jd', 'jd.id_jurnal', '=', 'jh.id_jurnal')
-            ->where('jh.id_entitas', $idEntitas)
-            ->where('jh.status', 'POSTED')
-            ->where(function ($q) {
-                $q->where('jh.jenis_jurnal', 'SALDO_AWAL')
-                  ->orWhere('jh.kode_transaksi', 'JOP');
-            })
-            ->where('jd.kode_anak', 'like', '111%')
-            ->where('jd.debet', '>', 0)
-            ->exists();
-
-        if ($adaSaldoAwalKas) {
-            return true;
-        }
-
-        // 3. Cek apakah saldo berjalan kas/bank di v_saldo_berjalan > 0
-        if (Schema::hasTable('v_saldo_berjalan')) {
-            $saldoKas = DB::table('v_saldo_berjalan')
-                ->where('id_entitas', $idEntitas)
-                ->where('kode_anak', 'like', '111%')
-                ->sum('saldo_normal');
-
-            if ($saldoKas > 0) {
-                return true;
-            }
+        } catch (\Throwable $e) {
+            // Jika database tenant belum diinisialisasi
         }
 
         return false;
@@ -168,6 +157,16 @@ class PembelianController extends ModuleCrudController
 
     /** Tampilkan form pembelian dari desa lain/warga lokal dan stok konsinyasi. */
     public function create(): View
+    {
+        return $this->formView(false);
+    }
+
+    public function createKonsinyasi(): View
+    {
+        return $this->formView(true);
+    }
+
+    private function formView(bool $isConsignmentForm): View
     {
         $idEntitas = auth()->user()->id_entitas
             ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : null)
@@ -210,8 +209,9 @@ class PembelianController extends ModuleCrudController
             ->firstWhere('id_permintaan_pembelian', request()->query('permintaan'));
 
         return view('pembelian.create', [
-            'title' => 'Tambah Pembelian',
+            'title' => $isConsignmentForm ? 'Pengambilan Konsinyasi' : 'Tambah Pembelian',
             'routeBase' => $this->routeBase,
+            'isConsignmentForm' => $isConsignmentForm,
             'pihaks' => $pihaks,
             'barangs' => $barangs,
             'barangKgIds' => $barangKgIds,
@@ -220,6 +220,13 @@ class PembelianController extends ModuleCrudController
             'permintaanPembelian' => $permintaanPembelian,
             'permintaanPembelianPending' => $permintaanPembelianPending,
         ]);
+    }
+
+    public function storeKonsinyasi(Request $request): RedirectResponse
+    {
+        $request->merge(['source' => 'pengambilan_konsinyasi']);
+
+        return $this->store($request);
     }
 
     /** Simpan pembelian dari desa lain atau warga lokal. */
@@ -411,6 +418,19 @@ class PembelianController extends ModuleCrudController
                 if (! $supplierRecommendation && ! $permintaanPembelian->is_external_recommendation) {
                     throw new \RuntimeException('Pilih pemasok yang termasuk dalam rekomendasi permintaan.');
                 }
+                if (
+                    $permintaanPembelian->is_external_recommendation
+                    && (
+                        $validated['source'] !== $supplierRecommendation->sumber_rekomendasi
+                        || (
+                            $supplierRecommendation->jumlah_tersedia_rekomendasi !== null
+                            && (float) $requestedItems[0]['qty_dasar']
+                                > (float) $supplierRecommendation->jumlah_tersedia_rekomendasi + 0.00005
+                        )
+                    )
+                ) {
+                    throw new \RuntimeException('Sumber atau jumlah pembelian melebihi rekomendasi pemasok Gudang.');
+                }
             }
 
             $idKasBank = $validated['id_kas_bank'] ?? null;
@@ -434,18 +454,30 @@ class PembelianController extends ModuleCrudController
                 ->values()
                 ->all();
 
-            $pembelian = PembelianService::createQuickPurchase(
-                $idEntitas,
-                (int) $validated['id_pihak'],
-                (int) $validated['id_unit_usaha'],
-                (int) $validated['id_gudang'],
-                $items,
-                $validated['jenis_pembayaran'],
-                $validated['tgl_jatuh_tempo'] ?? null,
-                $idKasBank ? (int) $idKasBank : null,
-                $validated['source'],
-                (float) ($validated['diskon'] ?? 0),
-            );
+            $pembelian = DB::transaction(function () use ($idEntitas, $validated, $items, $idKasBank, $permintaanPembelian) {
+                $pembelian = PembelianService::createQuickPurchase(
+                    $idEntitas,
+                    (int) $validated['id_pihak'],
+                    (int) $validated['id_unit_usaha'],
+                    (int) $validated['id_gudang'],
+                    $items,
+                    $validated['jenis_pembayaran'],
+                    $validated['tgl_jatuh_tempo'] ?? null,
+                    $idKasBank ? (int) $idKasBank : null,
+                    $validated['source'],
+                    (float) ($validated['diskon'] ?? 0),
+                );
+
+                if ($permintaanPembelian?->is_external_recommendation) {
+                    app(PurchaseRecommendationProvider::class)->markProcessed(
+                        (int) $idEntitas,
+                        (string) $permintaanPembelian->recommendation_id,
+                        $pembelian,
+                    );
+                }
+
+                return $pembelian;
+            });
 
             if ($permintaanPembelian) {
                 if ($permintaanPembelian->is_external_recommendation) {
@@ -476,14 +508,14 @@ class PembelianController extends ModuleCrudController
     }
 
     /**
-     * Temporary, read-only examples until the warehouse module provides real requests.
+     * Read-only planning requests retained alongside warehouse recommendations.
      *
      * @param  Collection<int, Barang>  $barangs
      * @param  Collection<int, Gudang>  $gudangs
      * @param  Collection<int, Pihak>  $pihaks
      * @return Collection<int, object>
      */
-    private function dummyPurchaseRequests(
+    private function planningPurchaseRequests(
         Collection $barangs,
         Collection $gudangs,
         Collection $pihaks,
@@ -497,48 +529,46 @@ class PembelianController extends ModuleCrudController
         }
 
         $processed = collect(session('pembelian_dummy_requests_processed', []));
-
         $realItems = collect();
-        if (Schema::hasTable('permintaan_pengadaan')) {
-            $realPrs = \App\Models\Perencanaan\PermintaanPengadaan::with([
-                'detail.barang.satuanDasar',
-                'detail.barang.konversiSatuan.satuan',
-                'gudang',
-            ])
-                ->where('id_entitas', $idEntitas)
-                ->where('status', 'disetujui')
-                ->orderByDesc('id_permintaan')
-                ->get();
 
-            foreach ($realPrs as $pr) {
-                foreach ($pr->detail as $detail) {
-                    $barang = $detail->barang;
-                    if (! $barang) {
-                        continue;
-                    }
-                    $idSatuanKg = strtoupper($barang->satuanDasar?->kode_satuan ?? '') === 'KG'
-                        ? $barang->id_satuan_dasar
-                        : $barang->konversiSatuan
-                            ->first(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG')
-                            ?->id_satuan;
+        $realPrs = \App\Models\Perencanaan\PermintaanPengadaan::with([
+            'detail.barang.satuanDasar',
+            'detail.barang.konversiSatuan.satuan',
+            'gudang',
+        ])
+            ->where('id_entitas', $idEntitas)
+            ->where('status', 'disetujui')
+            ->orderByDesc('id_permintaan')
+            ->get();
 
-                    $realItems->push((object) [
-                        'id_permintaan_pembelian' => "PR-{$pr->id_permintaan}",
-                        'recommendation_id' => null,
-                        'is_external_recommendation' => false,
-                        'kode_permintaan' => $pr->kode_permintaan,
-                        'sumber_pembelian' => 'warga_lokal',
-                        'barang' => $barang,
-                        'id_barang' => $barang->id_barang,
-                        'id_satuan' => $idSatuanKg ?? $barang->id_satuan_dasar,
-                        'gudang' => $pr->gudang ?? $gudangs->first(),
-                        'qty_diminta' => (float) $detail->jumlah_diminta,
-                        'supplier_recommendations' => $pihaks->take(5)->values(),
-                        'pihak_rekomendasi' => null,
-                        'harga_total_rekomendasi' => null,
-                        'id_unit_usaha' => $barang->id_unit_usaha,
-                    ]);
+        foreach ($realPrs as $pr) {
+            foreach ($pr->detail as $detail) {
+                $barang = $detail->barang;
+                if (! $barang) {
+                    continue;
                 }
+                $idSatuanKg = strtoupper($barang->satuanDasar?->kode_satuan ?? '') === 'KG'
+                    ? $barang->id_satuan_dasar
+                    : $barang->konversiSatuan
+                        ->first(fn ($conversion) => strtoupper($conversion->satuan?->kode_satuan ?? '') === 'KG')
+                        ?->id_satuan;
+
+                $realItems->push((object) [
+                    'id_permintaan_pembelian' => "PR-{$pr->id_permintaan}",
+                    'recommendation_id' => null,
+                    'is_external_recommendation' => false,
+                    'kode_permintaan' => $pr->kode_permintaan,
+                    'sumber_pembelian' => 'warga_lokal',
+                    'barang' => $barang,
+                    'id_barang' => $barang->id_barang,
+                    'id_satuan' => $idSatuanKg ?? $barang->id_satuan_dasar,
+                    'id_unit_usaha' => $barang->id_unit_usaha,
+                    'gudang' => $pr->gudang ?? $gudangs->first(),
+                    'qty_diminta' => (float) $detail->jumlah_diminta,
+                    'supplier_recommendations' => $pihaks->take(5)->values(),
+                    'pihak_rekomendasi' => null,
+                    'harga_total_rekomendasi' => null,
+                ]);
             }
         }
 
@@ -548,8 +578,7 @@ class PembelianController extends ModuleCrudController
     }
 
     /**
-     * Future Gudang integration point. When a provider is bound, its approved
-     * purchase recommendations become the source of the purchase worklist.
+     * Include both approved planning PRs and recommendations published by Gudang.
      */
     private function purchaseRequestOptions(
         Collection $barangs,
@@ -557,11 +586,13 @@ class PembelianController extends ModuleCrudController
         Collection $pihaks,
         int $idEntitas,
     ): Collection {
+        $planningRequests = $this->planningPurchaseRequests($barangs, $gudangs, $pihaks, $idEntitas);
+
         if (! app()->bound(PurchaseRecommendationProvider::class)) {
-            return $this->dummyPurchaseRequests($barangs, $gudangs, $pihaks, $idEntitas);
+            return $planningRequests;
         }
 
-        return app(PurchaseRecommendationProvider::class)
+        $gudangRecommendations = app(PurchaseRecommendationProvider::class)
             ->pendingForEntity($idEntitas)
             ->filter(fn ($recommendation) => $recommendation instanceof PurchaseRecommendation
                 && $recommendation->idEntitasTujuan === $idEntitas)
@@ -601,6 +632,8 @@ class PembelianController extends ModuleCrudController
                 ];
             })
             ->values();
+
+        return $planningRequests->merge($gudangRecommendations)->values();
     }
 
     /**
@@ -811,16 +844,20 @@ class PembelianController extends ModuleCrudController
     }
 
     /**
-     * Approve pembelian
+     * Approve pembelian (langsung otomatis posting jurnal + buat hutang jika kredit)
      */
     public function approve(Pembelian $pembelian): RedirectResponse
     {
         try {
-            PembelianService::approvePembelian($pembelian);
+            $approved = PembelianService::approvePembelian($pembelian, auth()->id());
 
-            return redirect()->route("{$this->routeBase}.show", $pembelian)
-                ->with('success', 'Pembelian disetujui. Ajukan Jurnal untuk memposting jurnal secara otomatis.');
-        } catch (\Exception $e) {
+            $pesan = $approved->jenis_pembayaran === 'kredit'
+                ? "Pembelian {$approved->kode_pembelian} disetujui, jurnal otomatis terposting, dan hutang tercatat di buku pembantu."
+                : "Pembelian {$approved->kode_pembelian} disetujui dan jurnal otomatis terposting.";
+
+            return redirect()->route("{$this->routeBase}.show", $approved)
+                ->with('success', $pesan);
+        } catch (\Throwable $e) {
             return back()->with('error', $e->getMessage());
         }
     }

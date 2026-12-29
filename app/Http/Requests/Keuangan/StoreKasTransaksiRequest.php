@@ -30,9 +30,11 @@ class StoreKasTransaksiRequest extends FormRequest
             'id_kas_bank'       => ['required', new TenantOwnershipRule('master_kas_bank', 'id_kas_bank')],
             'id_kas_bank_tujuan'=> ['required_if:jenis,mutasi_antar_kas', 'nullable',
                                     new TenantOwnershipRule('master_kas_bank', 'id_kas_bank')],
-            'kode_akun_lawan'   => ['required_unless:jenis,mutasi_antar_kas', 'nullable', 'exists:master_coa,kode_anak'],
+            'kode_akun_lawan'   => ['required_unless:jenis,mutasi_antar_kas', 'nullable', 'exists:akuntansi.master_coa,kode_anak'],
             'nilai'             => ['required', 'numeric', 'min:1'],
             'keterangan'        => ['required', 'string'],
+            'umur_bulan'        => ['nullable', 'integer', 'min:0'],
+            'nilai_residu'      => ['nullable', 'numeric', 'min:0'],
         ];
     }
 }

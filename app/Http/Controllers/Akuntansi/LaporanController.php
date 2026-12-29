@@ -9,21 +9,20 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
- * LaporanController â€” Menyajikan 4 laporan keuangan standar:
+ * LaporanController — Menyajikan 4 laporan keuangan standar V2 (Konsep Dosen):
  *
- *   1. neracaSaldo()  â€” Trial Balance: semua akun + saldo D/K per bulan
- *   2. bukuBesar()    â€” Ledger: mutasi per akun + running balance (dihitung PHP)
- *   3. labaRugi()     â€” Income Statement: Pendapatan âˆ’ HPP âˆ’ Biaya = Laba Bersih
- *   4. neraca()       â€” Balance Sheet: Aset = Kewajiban + Modal
+ *   1. neracaSaldo()  — Trial Balance: semua akun + saldo D/K per bulan dari tabel `buku_besar`
+ *   2. bukuBesar()    — Ledger: mutasi per akun dari flat `jurnal` + pre-calculated balance
+ *   3. labaRugi()     — Income Statement: Pendapatan − HPP − Biaya = Laba Bersih dari `buku_besar`
+ *   4. neraca()       — Balance Sheet: Aset = Kewajiban + Modal dari `buku_besar` / `neraca`
  *
- * Semua bersumber dari buku_besar_periode (sudah teragregasi per bulan)
- * dan jurnal_header/detail (untuk detail buku besar).
- * Tidak ada tabel laporan terpisah â€” single source of truth = jurnal.
+ * Semua bersumber dari tabel flat `jurnal` dan `buku_besar` yang sudah dihitung otomatis oleh
+ * MySQL Stored Procedure (sp_posting_jurnal_v2 & sp_input_saldo_awal_v2).
  */
 class LaporanController extends Controller
 {
     // =========================================================================
-    // HELPER â€” parse filter tahun/bulan dari request
+    // HELPER — parse filter tahun/bulan dari request
     // =========================================================================
 
     private function parsePeriode(Request $request): array
@@ -46,180 +45,27 @@ class LaporanController extends Controller
     }
 
     // =========================================================================
-    // 1. NERACA SALDO (Trial Balance)
+    // 1. BUKU BESAR (General Ledger)
     // =========================================================================
 
     /**
-     * Tampilkan semua akun dengan saldo Debet / Kredit per bulan yang dipilih.
-     * Total Debet harus = Total Kredit â€” jika tidak, ada posting yang salah.
-     *
-     * Sumber data: buku_besar_periode JOIN master_coa
-     * Dua tambahan Plan A:
-     *   - Parent rollup: query GROUP BY dilakukan di PHP (tidak disimpan ke DB)
-     */
-    public function neracaSaldo(Request $request): View
-    {
-        $idEntitas = app('entitas_aktif');
-        [$tahun, $bulan] = $this->parsePeriode($request);
-
-        // Cari bulan terakhir (<= bulan yang dipilih) yang ada datanya untuk tiap akun
-        $latestPeriode = DB::table('buku_besar_periode as b2')
-            ->select('b2.kode_anak', DB::raw('MAX(b2.periode_bulan) as max_bulan'))
-            ->when($idEntitas, fn($q) => $q->where('b2.id_entitas', $idEntitas))
-            ->where('b2.periode_tahun', $tahun)
-            ->where('b2.periode_bulan', '<=', $bulan)
-            ->groupBy('b2.kode_anak');
-
-        // Ambil semua akun yang punya data di periode ini atau sebelumnya
-        $rows = DB::table('buku_besar_periode as bbp')
-            ->joinSub($latestPeriode, 'latest', function ($join) {
-                $join->on('bbp.kode_anak', '=', 'latest.kode_anak')
-                     ->on('bbp.periode_bulan', '=', 'latest.max_bulan');
-            })
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
-            ->orderBy('c.urutan_laporan')
-            ->orderBy('c.kode_anak')
-            ->select([
-                'bbp.kode_anak',
-                'c.nama_rekening',
-                'c.kelompok',
-                'c.posisi_normal',
-                'bbp.saldo_akhir_debet',
-                'bbp.saldo_akhir_kredit',
-            ])
-            ->get();
-
-        // Hitung saldo normal per akun (untuk tampilan "saldo bersih")
-        $bankMap = Coa::bankMapForEntitas($idEntitas);
-        $rows = $rows->map(function ($row) use ($bankMap) {
-            if (isset($bankMap[$row->kode_anak])) {
-                $row->nama_rekening = $bankMap[$row->kode_anak]->nama;
-            }
-            if ($row->posisi_normal === 'D') {
-                $row->saldo_normal = $row->saldo_akhir_debet - $row->saldo_akhir_kredit;
-                $row->saldo_d = max(0, $row->saldo_normal);
-                $row->saldo_k = max(0, -$row->saldo_normal);
-            } else {
-                $row->saldo_normal = $row->saldo_akhir_kredit - $row->saldo_akhir_debet;
-                $row->saldo_d = max(0, -$row->saldo_normal);
-                $row->saldo_k = max(0, $row->saldo_normal);
-            }
-            return $row;
-        });
-
-        $totalDebet  = $rows->sum('saldo_d');
-        $totalKredit = $rows->sum('saldo_k');
-        $isBalance   = abs($totalDebet - $totalKredit) < 0.01;
-
-        return view('akuntansi.laporan.neraca-saldo', compact(
-            'rows', 'tahun', 'bulan', 'totalDebet', 'totalKredit', 'isBalance'
-        ));
-    }
-
-    public function exportNeracaSaldoCsv(Request $request)
-    {
-        $idEntitas = app('entitas_aktif');
-        [$tahun, $bulan] = $this->parsePeriode($request);
-
-        $latestPeriode = DB::table('buku_besar_periode as b2')
-            ->select('b2.kode_anak', DB::raw('MAX(b2.periode_bulan) as max_bulan'))
-            ->when($idEntitas, fn($q) => $q->where('b2.id_entitas', $idEntitas))
-            ->where('b2.periode_tahun', $tahun)
-            ->where('b2.periode_bulan', '<=', $bulan)
-            ->groupBy('b2.kode_anak');
-
-        $rows = DB::table('buku_besar_periode as bbp')
-            ->joinSub($latestPeriode, 'latest', function ($join) {
-                $join->on('bbp.kode_anak', '=', 'latest.kode_anak')
-                     ->on('bbp.periode_bulan', '=', 'latest.max_bulan');
-            })
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
-            ->orderBy('c.urutan_laporan')
-            ->orderBy('c.kode_anak')
-            ->select([
-                'bbp.kode_anak',
-                'c.nama_rekening',
-                'c.kelompok',
-                'c.posisi_normal',
-                'bbp.saldo_akhir_debet',
-                'bbp.saldo_akhir_kredit',
-            ])
-            ->get();
-
-        $bankMap = Coa::bankMapForEntitas($idEntitas);
-        $rows = $rows->map(function ($row) use ($bankMap) {
-            if (isset($bankMap[$row->kode_anak])) {
-                $row->nama_rekening = $bankMap[$row->kode_anak]->nama;
-            }
-            if ($row->posisi_normal === 'D') {
-                $row->saldo_normal = $row->saldo_akhir_debet - $row->saldo_akhir_kredit;
-                $row->saldo_d = max(0, $row->saldo_normal);
-                $row->saldo_k = max(0, -$row->saldo_normal);
-            } else {
-                $row->saldo_normal = $row->saldo_akhir_kredit - $row->saldo_akhir_debet;
-                $row->saldo_d = max(0, -$row->saldo_normal);
-                $row->saldo_k = max(0, $row->saldo_normal);
-            }
-            return $row;
-        });
-
-        $namaBulan = $this->bulanLabel($bulan);
-        $filename = "Neraca_Saldo_{$namaBulan}_{$tahun}.csv";
-
-        $headers = [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
-        ];
-
-        return response()->stream(function () use ($rows, $namaBulan, $tahun) {
-            $handle = fopen('php://output', 'w');
-            fputs($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, ['LAPORAN NERACA SALDO']);
-            fputcsv($handle, ["Periode: {$namaBulan} {$tahun}"]);
-            fputcsv($handle, []);
-            fputcsv($handle, ['Kode Akun', 'Nama Rekening', 'Kelompok', 'Debet (Rp)', 'Kredit (Rp)']);
-
-            $totalD = 0;
-            $totalK = 0;
-            foreach ($rows as $r) {
-                $totalD += (float) $r->saldo_d;
-                $totalK += (float) $r->saldo_k;
-                fputcsv($handle, [
-                    $r->kode_anak,
-                    $r->nama_rekening,
-                    $r->kelompok,
-                    number_format((float) $r->saldo_d, 2, '.', ''),
-                    number_format((float) $r->saldo_k, 2, '.', ''),
-                ]);
-            }
-            fputcsv($handle, ['TOTAL', '', '', number_format($totalD, 2, '.', ''), number_format($totalK, 2, '.', '')]);
-            fclose($handle);
-        }, 200, $headers);
-    }
-
-    // =========================================================================
-    // 2. BUKU BESAR (General Ledger)
-    // =========================================================================
-
-    /**
-     * Tampilkan mutasi per akun: saldo awal â†’ baris transaksi â†’ saldo akhir.
-     * Running balance dihitung di PHP (Plan A tambahan #1).
-     *
-     * Sumber: jurnal_detail JOIN jurnal_header WHERE status = POSTED
+     * Tampilkan mutasi per akun: saldo awal → baris transaksi dari flat `jurnal` → saldo akhir.
+     * Saldo berjalan sudah tersimpan fisik per baris di tabel `jurnal`.
      */
     public function bukuBesar(Request $request): View
     {
         $idEntitas = app('entitas_aktif');
         [$tahun, $bulan] = $this->parsePeriode($request);
+
+        if ($idEntitas) {
+            \App\Services\TenantAkuntansiService::pastikanTahunTersedia((int) $idEntitas, $tahun);
+        }
         $kodeAnak = $request->query('kode_anak', '');
 
-        // Semua akun leaf (is_transaction = T) untuk dropdown pilih akun
+        // Dropdown akun
         $akunList = Coa::where('is_transaction', 'T')
             ->where('is_active', true)
+            ->where('kode_anak', '<>', '0')
             ->orderBy('urutan_laporan')
             ->orderBy('kode_anak')
             ->get(['kode_anak', 'nama_rekening', 'kelompok', 'posisi_normal'])
@@ -231,69 +77,91 @@ class LaporanController extends Controller
                 return $akun;
             });
 
-        $mutasi      = collect();
-        $saldoAwal   = 0;
-        $akunDipilih = null;
+        // Default otomatis pilih akun pertama (1111 — Kas) agar halaman langsung menampilkan data
+        if ($kodeAnak === '' && $akunList->isNotEmpty()) {
+            $kodeAnak = (string) ($akunList->firstWhere('kode_anak', '1111')?->kode_anak ?? $akunList->first()->kode_anak);
+        }
+
+        $mutasi        = collect();
+        $saldoAwal     = 0.0;
+        $totalDebet    = 0.0;
+        $totalKredit   = 0.0;
+        $saldoAkhir    = 0.0;
+        $adaBukuBesar  = false;
+        $akunDipilih   = null;
 
         if ($kodeAnak) {
+            $connAcc = DB::connection('akuntansi');
             $akunDipilih = $akunList->firstWhere('kode_anak', $kodeAnak);
 
-            // Saldo awal: ambil saldo_akhir bulan sebelumnya dari buku_besar_periode
-            $prevTahun  = ($bulan === 1) ? $tahun - 1 : $tahun;
-            $prevBulan  = ($bulan === 1) ? 12 : $bulan - 1;
-
-            $bbpSebelum = DB::table('buku_besar_periode')
-                ->when($idEntitas, fn($q) => $q->where('id_entitas', $idEntitas))
-                ->where('periode_tahun', $prevTahun)
-                ->where('periode_bulan', $prevBulan)
+            // Cek apakah periode bulan/tahun ini sudah dibentuk di buku_besar
+            $bbRow = $connAcc->table('buku_besar')
+                ->where('tahun_jurnal', $tahun)
+                ->where('bulan_jurnal', $bulan)
                 ->where('kode_anak', $kodeAnak)
-                ->first(['saldo_akhir_debet', 'saldo_akhir_kredit']);
+                ->first();
 
-            if ($bbpSebelum && $akunDipilih) {
-                $saldoAwal = ($akunDipilih->posisi_normal === 'D')
-                    ? (float) $bbpSebelum->saldo_akhir_debet - (float) $bbpSebelum->saldo_akhir_kredit
-                    : (float) $bbpSebelum->saldo_akhir_kredit - (float) $bbpSebelum->saldo_akhir_debet;
+            $adaBukuBesar = $bbRow !== null;
+
+            // 1. Saldo Awal bulan ini: dari buku_besar.saldo - mutasi bulan ini (sesuai latih dosen)
+            //    atau dari baris SA-YYYYMM di jurnal
+            if ($bbRow) {
+                $totalDebet  = (float) $bbRow->debet;
+                $totalKredit = (float) $bbRow->kredit;
+                $saldoAkhir  = (float) $bbRow->saldo;
+                $mutasiBulan = $akunDipilih?->posisi_normal === 'D'
+                    ? ($totalDebet - $totalKredit)
+                    : ($totalKredit - $totalDebet);
+                $saldoAwal = $saldoAkhir - $mutasiBulan;
+            } else {
+                $saBulanIni = $connAcc->table('jurnal')
+                    ->where('sumber', 'SA')
+                    ->where('kode_anak', $kodeAnak)
+                    ->whereYear('tanggal_transaksi', $tahun)
+                    ->whereMonth('tanggal_transaksi', $bulan)
+                    ->orderBy('id_jurnal')
+                    ->first();
+
+                if ($saBulanIni) {
+                    $saldoAwal = (float) $saBulanIni->saldo;
+                } elseif ($bulan > 1) {
+                    $saldoAwal = (float) ($connAcc->table('buku_besar')
+                        ->where('tahun_jurnal', $tahun)
+                        ->where('bulan_jurnal', $bulan - 1)
+                        ->where('kode_anak', $kodeAnak)
+                        ->value('saldo') ?? 0);
+                }
             }
 
-            // Ambil mutasi bulan ini dari jurnal
-            $mutasi = DB::table('jurnal_detail as jd')
-                ->join('jurnal_header as jh', 'jh.id_jurnal', '=', 'jd.id_jurnal')
-                ->when($idEntitas, fn($q) => $q->where('jh.id_entitas', $idEntitas))
-                ->where('jh.status', 'POSTED')
-                ->where('jh.periode_tahun', $tahun)
-                ->where('jh.periode_bulan', $bulan)
-                ->where('jd.kode_anak', $kodeAnak)
-                ->orderBy('jh.tanggal_jurnal')
-                ->orderBy('jh.posted_at')
-                ->orderBy('jd.urutan')
+            // 2. Ambil mutasi bulan ini dari flat jurnal (selain baris SA pembuka bulan)
+            $mutasi = $connAcc->table('jurnal')
+                ->where('kode_anak', $kodeAnak)
+                ->where('status_posting', 1)
+                ->where('sumber', '<>', 'SA')
+                ->whereYear('tanggal_transaksi', $tahun)
+                ->whereMonth('tanggal_transaksi', $bulan)
+                ->orderBy('tanggal_transaksi')
+                ->orderBy('id_jurnal')
                 ->select([
-                    'jh.tanggal_jurnal',
-                    'jh.no_jurnal',
-                    'jh.kode_transaksi',
-                    'jh.keterangan',
-                    'jd.debet',
-                    'jd.kredit',
+                    'id_jurnal',
+                    'tanggal_transaksi as tanggal_jurnal',
+                    'nota as no_jurnal',
+                    'sumber as kode_transaksi',
+                    DB::raw("COALESCE(NULLIF(keterangan, ''), CONCAT('Transaksi #', nota)) as keterangan"),
+                    'debet',
+                    'kredit',
+                    'saldo as saldo_berjalan',
                 ])
                 ->get();
 
-            // Plan A Tambahan #1: hitung running balance di PHP
-            if ($akunDipilih) {
-                $running = $saldoAwal;
-                $mutasi = $mutasi->map(function ($row) use (&$running, $akunDipilih) {
-                    if ($akunDipilih->posisi_normal === 'D') {
-                        $running += ((float) $row->debet - (float) $row->kredit);
-                    } else {
-                        $running += ((float) $row->kredit - (float) $row->debet);
-                    }
-                    $row->saldo_berjalan = $running;
-                    return $row;
-                });
+            if (! $bbRow) {
+                $saldoAkhir = (float) ($mutasi->last()->saldo_berjalan ?? $saldoAwal);
             }
         }
 
         return view('akuntansi.laporan.buku-besar', compact(
             'akunList', 'kodeAnak', 'akunDipilih',
-            'mutasi', 'saldoAwal', 'tahun', 'bulan'
+            'mutasi', 'saldoAwal', 'totalDebet', 'totalKredit', 'saldoAkhir', 'adaBukuBesar', 'tahun', 'bulan'
         ));
     }
 
@@ -302,39 +170,38 @@ class LaporanController extends Controller
     // =========================================================================
 
     /**
-     * Tampilkan Pendapatan âˆ’ HPP âˆ’ Biaya = Laba Bersih untuk periode yang dipilih.
-     *
-     * Filter: tahun + bulan_dari s.d. bulan_sampai
-     * Sumber: SUM(mutasi) dari buku_besar_periode (bukan saldo_akhir, agar
-     *         range periode bisa dipilih bebas, mis. Q1 = Jan-Mar)
+     * Tampilkan Pendapatan − HPP − Biaya = Laba Bersih untuk periode bulan terpilih.
+     * Sumber data: SUM(debet & kredit) dari tabel `buku_besar`.
      */
     public function labaRugi(Request $request): View
     {
-        $idEntitas = app('entitas_aktif');
-        $tahun      = (int) $request->query('tahun', date('Y'));
-        $bulanDari  = (int) $request->query('bulan_dari', 1);
-        $bulanSampai= (int) $request->query('bulan_sampai', (int) date('n'));
-        $bulanDari  = max(1, min(12, $bulanDari));
-        $bulanSampai= max($bulanDari, min(12, $bulanSampai));
+        $idEntitas    = app('entitas_aktif');
+        $tahun        = (int) $request->query('tahun', date('Y'));
+        $bulanDari    = (int) $request->query('bulan_dari', 1);
+        $bulanSampai  = (int) $request->query('bulan_sampai', (int) date('n'));
 
-        $kelompokLR = ['Pendapatan', 'HPP', 'Biaya', 'Non-Operasional'];
+        if ($idEntitas) {
+            \App\Services\TenantAkuntansiService::pastikanTahunTersedia((int) $idEntitas, $tahun);
+        }
+        $bulanDari    = max(1, min(12, $bulanDari));
+        $bulanSampai  = max($bulanDari, min(12, $bulanSampai));
 
-        // SUM mutasi debet & kredit per akun untuk range bulan yang dipilih
-        $rows = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
-            ->whereBetween('bbp.periode_bulan', [$bulanDari, $bulanSampai])
-            ->whereIn('c.kelompok', $kelompokLR)
-            ->groupBy('bbp.kode_anak', 'c.nama_rekening', 'c.kelompok', 'c.posisi_normal', 'c.urutan_laporan')
+        $rows = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $tahun)
+            ->whereBetween('b.bulan_jurnal', [$bulanDari, $bulanSampai])
+            ->whereIn('c.kelompok', ['Pendapatan', 'HPP', 'Biaya'])
+            ->where('c.is_transaction', 'T')
+            ->groupBy('b.kode_anak', 'c.nama_rekening', 'c.kelompok', 'c.posisi_normal', 'c.urutan_laporan')
             ->orderBy('c.urutan_laporan')
             ->select([
-                'bbp.kode_anak',
+                'b.kode_anak',
                 'c.nama_rekening',
                 'c.kelompok',
                 'c.posisi_normal',
-                DB::raw('SUM(bbp.mutasi_debet)  as mutasi_debet'),
-                DB::raw('SUM(bbp.mutasi_kredit) as mutasi_kredit'),
+                DB::raw('SUM(b.debet)  as mutasi_debet'),
+                DB::raw('SUM(b.kredit) as mutasi_kredit'),
             ])
             ->get()
             ->map(function ($row) use ($idEntitas) {
@@ -342,29 +209,31 @@ class LaporanController extends Controller
                 if (isset($bankMap[$row->kode_anak])) {
                     $row->nama_rekening = $bankMap[$row->kode_anak]->nama;
                 }
-                // Saldo normal = nilai yang "wajar" untuk kelompok ini
-                $row->nilai = ($row->posisi_normal === 'K')
-                    ? (float) $row->mutasi_kredit - (float) $row->mutasi_debet
-                    : (float) $row->mutasi_debet  - (float) $row->mutasi_kredit;
+                if ($row->kelompok === 'Pendapatan') {
+                    $row->nilai = ($row->posisi_normal === 'K')
+                        ? (float) $row->mutasi_kredit - (float) $row->mutasi_debet
+                        : (float) $row->mutasi_debet  - (float) $row->mutasi_kredit;
+                } else {
+                    // HPP & Biaya
+                    $row->nilai = ($row->posisi_normal === 'D')
+                        ? (float) $row->mutasi_debet  - (float) $row->mutasi_kredit
+                        : (float) $row->mutasi_kredit - (float) $row->mutasi_debet;
+                }
                 return $row;
             });
 
-        // Kelompokkan per seksi laporan
-        $pendapatan    = $rows->where('kelompok', 'Pendapatan');
-        $hpp           = $rows->where('kelompok', 'HPP');
-        $biaya         = $rows->where('kelompok', 'Biaya');
-        $nonOperasional= $rows->where('kelompok', 'Non-Operasional');
+        $pendapatan     = $rows->where('kelompok', 'Pendapatan');
+        $hpp            = $rows->where('kelompok', 'HPP');
+        $biaya          = $rows->where('kelompok', 'Biaya');
+        $nonOperasional = collect();
 
         $totalPendapatan = $pendapatan->sum('nilai');
         $totalHPP        = $hpp->sum('nilai');
         $labaKotor       = $totalPendapatan - $totalHPP;
         $totalBiaya      = $biaya->sum('nilai');
         $labaOperasi     = $labaKotor - $totalBiaya;
-
-        // Non-Operasional: bisa + (pendapatan) atau - (biaya)
-        // Gunakan posisi_normal untuk tentukan arahnya
-        $netNonOp = $nonOperasional->sum('nilai');
-        $labaBersih = $labaOperasi + $netNonOp;
+        $netNonOp        = 0;
+        $labaBersih      = $labaOperasi;
 
         return view('akuntansi.laporan.laba-rugi', compact(
             'pendapatan', 'hpp', 'biaya', 'nonOperasional',
@@ -376,60 +245,64 @@ class LaporanController extends Controller
 
     public function exportLabaRugiCsv(Request $request)
     {
-        $idEntitas = app('entitas_aktif');
-        $tahun = (int) $request->query('tahun', date('Y'));
-        $bulanDari = max(1, min(12, (int) $request->query('bulan_dari', 1)));
+        $idEntitas   = app('entitas_aktif');
+        $tahun       = (int) $request->query('tahun', date('Y'));
+        $bulanDari   = max(1, min(12, (int) $request->query('bulan_dari', 1)));
         $bulanSampai = max(1, min(12, (int) $request->query('bulan_sampai', date('n'))));
 
-        $rows = DB::table('jurnal_detail as jd')
-            ->join('jurnal_header as jh', 'jh.id_jurnal', '=', 'jd.id_jurnal')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'jd.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('jh.id_entitas', $idEntitas))
-            ->where('jh.status', 'POSTED')
-            ->where('jh.periode_tahun', $tahun)
-            ->whereBetween('jh.periode_bulan', [$bulanDari, $bulanSampai])
-            ->whereIn('c.kelompok', ['Pendapatan', 'HPP', 'Biaya', 'Non-Operasional'])
-            ->groupBy('jd.kode_anak', 'c.nama_rekening', 'c.kelompok', 'c.posisi_normal', 'c.urutan_laporan')
-            ->selectRaw('
-                jd.kode_anak,
-                c.nama_rekening,
-                c.kelompok,
-                c.posisi_normal,
-                SUM(jd.debet) as sum_debet,
-                SUM(jd.kredit) as sum_kredit
-            ')
+        $rows = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $tahun)
+            ->whereBetween('b.bulan_jurnal', [$bulanDari, $bulanSampai])
+            ->whereIn('c.kelompok', ['Pendapatan', 'HPP', 'Biaya'])
+            ->where('c.is_transaction', 'T')
+            ->groupBy('b.kode_anak', 'c.nama_rekening', 'c.kelompok', 'c.posisi_normal', 'c.urutan_laporan')
+            ->select([
+                'b.kode_anak',
+                'c.nama_rekening',
+                'c.kelompok',
+                'c.posisi_normal',
+                DB::raw('SUM(b.debet)  as sum_debet'),
+                DB::raw('SUM(b.kredit) as sum_kredit'),
+            ])
             ->orderBy('c.urutan_laporan')
-            ->orderBy('jd.kode_anak')
-            ->get();
+            ->orderBy('b.kode_anak')
+            ->get()
+            ->map(function ($row) {
+                if ($row->kelompok === 'Pendapatan') {
+                    $row->nilai = ($row->posisi_normal === 'K')
+                        ? (float) $row->sum_kredit - (float) $row->sum_debet
+                        : (float) $row->sum_debet  - (float) $row->sum_kredit;
+                } else {
+                    $row->nilai = ($row->posisi_normal === 'D')
+                        ? (float) $row->sum_debet  - (float) $row->sum_kredit
+                        : (float) $row->sum_kredit - (float) $row->sum_debet;
+                }
+                return $row;
+            });
 
-        $rows = $rows->map(function ($row) {
-            $row->nilai = $row->posisi_normal === 'K'
-                ? $row->sum_kredit - $row->sum_debet
-                : $row->sum_debet - $row->sum_kredit;
-            return $row;
-        });
-
-        $pendapatan = $rows->where('kelompok', 'Pendapatan');
-        $hpp = $rows->where('kelompok', 'HPP');
-        $biaya = $rows->where('kelompok', 'Biaya');
-        $nonOperasional = $rows->where('kelompok', 'Non-Operasional');
+        $pendapatan      = $rows->where('kelompok', 'Pendapatan');
+        $hpp             = $rows->where('kelompok', 'HPP');
+        $biaya           = $rows->where('kelompok', 'Biaya');
+        $nonOperasional  = collect();
 
         $totalPendapatan = $pendapatan->sum('nilai');
-        $totalHPP = $hpp->sum('nilai');
-        $labaKotor = $totalPendapatan - $totalHPP;
-        $totalBiaya = $biaya->sum('nilai');
-        $labaOperasi = $labaKotor - $totalBiaya;
-        $netNonOp = $nonOperasional->sum('nilai');
-        $labaBersih = $labaOperasi + $netNonOp;
+        $totalHPP        = $hpp->sum('nilai');
+        $labaKotor       = $totalPendapatan - $totalHPP;
+        $totalBiaya      = $biaya->sum('nilai');
+        $labaOperasi     = $labaKotor - $totalBiaya;
+        $netNonOp        = 0;
+        $labaBersih      = $labaOperasi;
 
         $filename = "Laba_Rugi_{$tahun}_bln_{$bulanDari}-{$bulanSampai}.csv";
 
         $headers = [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Type'        => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ];
 
-        return response()->stream(function () use ($pendapatan, $hpp, $biaya, $nonOperasional, $totalPendapatan, $totalHPP, $labaKotor, $totalBiaya, $labaOperasi, $netNonOp, $labaBersih, $tahun, $bulanDari, $bulanSampai) {
+        return response()->stream(function () use ($pendapatan, $hpp, $biaya, $totalPendapatan, $totalHPP, $labaKotor, $totalBiaya, $labaOperasi, $labaBersih, $tahun, $bulanDari, $bulanSampai) {
             $handle = fopen('php://output', 'w');
             fputs($handle, "\xEF\xBB\xBF");
             fputcsv($handle, ['LAPORAN LABA / RUGI']);
@@ -459,13 +332,6 @@ class LaporanController extends Controller
             fputcsv($handle, ['Total Biaya', '', number_format((float) $totalBiaya, 2, '.', '')]);
             fputcsv($handle, ['LABA OPERASI', '', number_format((float) $labaOperasi, 2, '.', '')]);
             fputcsv($handle, []);
-
-            fputcsv($handle, ['NON-OPERASIONAL', '', '']);
-            foreach ($nonOperasional as $r) {
-                fputcsv($handle, [$r->nama_rekening, $r->kode_anak, number_format((float) $r->nilai, 2, '.', '')]);
-            }
-            fputcsv($handle, ['Total Non-Operasional', '', number_format((float) $netNonOp, 2, '.', '')]);
-            fputcsv($handle, []);
             fputcsv($handle, ['LABA BERSIH', '', number_format((float) $labaBersih, 2, '.', '')]);
 
             fclose($handle);
@@ -478,50 +344,36 @@ class LaporanController extends Controller
 
     /**
      * Tampilkan posisi Aset = Kewajiban + Modal per akhir bulan yang dipilih.
-     *
-     * Sumber: saldo_akhir dari buku_besar_periode bulan yang dipilih.
-     * saldo_akhir sudah kumulatif (SP menyimpan saldo_awal + mutasi = saldo_akhir).
-     *
-     * Plan A Tambahan #2: rollup ke parent dihitung di PHP via kode_induk.
+     * Sumber data: saldo dari tabel `buku_besar` per bulan_jurnal = $bulan.
      */
     public function neraca(Request $request): View
     {
         $idEntitas = app('entitas_aktif');
         [$tahun, $bulan] = $this->parsePeriode($request);
 
-        $kelompokNeraca = ['Aktiva', 'Kewajiban', 'Modal'];
-        $kelompokLR     = ['Pendapatan', 'HPP', 'Biaya', 'Non-Operasional'];
-        $allGroups      = array_merge($kelompokNeraca, $kelompokLR);
+        if ($idEntitas) {
+            \App\Services\TenantAkuntansiService::pastikanTahunTersedia((int) $idEntitas, $tahun);
+        }
 
-        // Cari bulan terakhir (<= bulan yang dipilih) yang ada datanya untuk tiap akun
-        $latestPeriode = DB::table('buku_besar_periode as b2')
-            ->select('b2.kode_anak', DB::raw('MAX(b2.periode_bulan) as max_bulan'))
-            ->when($idEntitas, fn($q) => $q->where('b2.id_entitas', $idEntitas))
-            ->where('b2.periode_tahun', $tahun)
-            ->where('b2.periode_bulan', '<=', $bulan)
-            ->groupBy('b2.kode_anak');
+        $allGroups = ['Aktiva', 'Kewajiban', 'Modal', 'Pendapatan', 'HPP', 'Biaya'];
 
-        // Ambil saldo_akhir dari bulan terakhir tersebut
-        $rows = DB::table('buku_besar_periode as bbp')
-            ->joinSub($latestPeriode, 'latest', function ($join) {
-                $join->on('bbp.kode_anak', '=', 'latest.kode_anak')
-                     ->on('bbp.periode_bulan', '=', 'latest.max_bulan');
-            })
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
+        $rows = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
             ->whereIn('c.kelompok', $allGroups)
+            ->where('c.is_transaction', 'T')
             ->orderBy('c.urutan_laporan')
             ->select([
-                'bbp.kode_anak',
+                'b.kode_anak',
                 'c.kode_induk',
                 'c.nama_rekening',
                 'c.kelompok',
                 'c.posisi_normal',
                 'c.level',
                 'c.urutan_laporan',
-                'bbp.saldo_akhir_debet',
-                'bbp.saldo_akhir_kredit',
+                'b.saldo',
             ])
             ->get()
             ->map(function ($row) use ($idEntitas) {
@@ -529,36 +381,37 @@ class LaporanController extends Controller
                 if (isset($bankMap[$row->kode_anak])) {
                     $row->nama_rekening = $bankMap[$row->kode_anak]->nama;
                 }
-                $row->saldo = ($row->posisi_normal === 'D')
-                    ? (float) $row->saldo_akhir_debet - (float) $row->saldo_akhir_kredit
-                    : (float) $row->saldo_akhir_kredit - (float) $row->saldo_akhir_debet;
+                // Akun kontra (mis. Akumulasi Penyusutan 1212/1215/1217, Retur/Diskon 4212/4213)
+                // tersimpan positif sesuai posisi normalnya di buku_besar, namun mengurangi kelompok induknya.
+                $posisiNormalKelompok = match ($row->kelompok) {
+                    'Aktiva', 'HPP', 'Biaya' => 'D',
+                    default => 'K',
+                };
+                $saldo = (float) $row->saldo;
+                $row->saldo = ($row->posisi_normal !== $posisiNormalKelompok) ? -$saldo : $saldo;
                 return $row;
             });
 
         $aktiva    = $rows->where('kelompok', 'Aktiva');
         $kewajiban = $rows->where('kelompok', 'Kewajiban');
-        
-        // Modal Dasar dari COA
         $modal     = clone $rows->where('kelompok', 'Modal');
 
-        // Hitung Laba/Rugi Tahun Berjalan untuk disuntikkan ke Modal
+        // Hitung Laba/Rugi Tahun Berjalan (Pendapatan - HPP - Biaya)
         $pendapatan = $rows->where('kelompok', 'Pendapatan')->sum('saldo');
         $hpp        = $rows->where('kelompok', 'HPP')->sum('saldo');
         $biaya      = $rows->where('kelompok', 'Biaya')->sum('saldo');
-        $nonOp      = $rows->where('kelompok', 'Non-Operasional')->sum('saldo');
-        
-        $labaBersih = $pendapatan - $hpp - $biaya + $nonOp;
+        $labaBersih = $pendapatan - $hpp - $biaya;
 
-        if ($labaBersih != 0) {
+        if (abs($labaBersih) > 0.001) {
             $modal->push((object)[
-                'kode_anak'          => '341',
-                'kode_induk'         => '34',
-                'nama_rekening'      => 'Laba / Rugi Tahun Berjalan',
-                'kelompok'           => 'Modal',
-                'posisi_normal'      => 'K',
-                'level'              => 3,
-                'urutan_laporan'     => 9999, // Taruh di paling bawah Modal
-                'saldo'              => $labaBersih
+                'kode_anak'     => '32',
+                'kode_induk'    => '3',
+                'nama_rekening' => 'R/L Tahun Berjalan (SHU)',
+                'kelompok'      => 'Modal',
+                'posisi_normal' => 'K',
+                'level'         => 2,
+                'urutan_laporan'=> 9999,
+                'saldo'         => $labaBersih,
             ]);
         }
 
@@ -580,36 +433,28 @@ class LaporanController extends Controller
         $idEntitas = app('entitas_aktif');
         [$tahun, $bulan] = $this->parsePeriode($request);
 
-        $kelompokNeraca = ['Aktiva', 'Kewajiban', 'Modal'];
-        $kelompokLR = ['Pendapatan', 'HPP', 'Biaya', 'Non-Operasional'];
-        $allGroups = array_merge($kelompokNeraca, $kelompokLR);
+        if ($idEntitas) {
+            \App\Services\TenantAkuntansiService::pastikanTahunTersedia((int) $idEntitas, $tahun);
+        }
 
-        $latestPeriode = DB::table('buku_besar_periode as b2')
-            ->select('b2.kode_anak', DB::raw('MAX(b2.periode_bulan) as max_bulan'))
-            ->when($idEntitas, fn($q) => $q->where('b2.id_entitas', $idEntitas))
-            ->where('b2.periode_tahun', $tahun)
-            ->where('b2.periode_bulan', '<=', $bulan)
-            ->groupBy('b2.kode_anak');
+        $allGroups = ['Aktiva', 'Kewajiban', 'Modal', 'Pendapatan', 'HPP', 'Biaya'];
 
-        $rows = DB::table('buku_besar_periode as bbp')
-            ->joinSub($latestPeriode, 'latest', function ($join) {
-                $join->on('bbp.kode_anak', '=', 'latest.kode_anak')
-                     ->on('bbp.periode_bulan', '=', 'latest.max_bulan');
-            })
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
+        $rows = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
             ->whereIn('c.kelompok', $allGroups)
+            ->where('c.is_transaction', 'T')
             ->select([
-                'bbp.kode_anak',
+                'b.kode_anak',
                 'c.kode_induk',
                 'c.nama_rekening',
                 'c.kelompok',
                 'c.posisi_normal',
                 'c.level',
                 'c.urutan_laporan',
-                'bbp.saldo_akhir_debet',
-                'bbp.saldo_akhir_kredit',
+                'b.saldo',
             ])
             ->get();
 
@@ -618,46 +463,48 @@ class LaporanController extends Controller
             if (isset($bankMap[$row->kode_anak])) {
                 $row->nama_rekening = $bankMap[$row->kode_anak]->nama;
             }
-            $row->saldo = $row->posisi_normal === 'D'
-                ? $row->saldo_akhir_debet - $row->saldo_akhir_kredit
-                : $row->saldo_akhir_kredit - $row->saldo_akhir_debet;
+            $posisiNormalKelompok = match ($row->kelompok) {
+                'Aktiva', 'HPP', 'Biaya' => 'D',
+                default => 'K',
+            };
+            $saldo = (float) $row->saldo;
+            $row->saldo = ($row->posisi_normal !== $posisiNormalKelompok) ? -$saldo : $saldo;
             return $row;
         });
 
-        $aktiva = $rows->where('kelompok', 'Aktiva');
+        $aktiva    = $rows->where('kelompok', 'Aktiva');
         $kewajiban = $rows->where('kelompok', 'Kewajiban');
-        $modal = $rows->where('kelompok', 'Modal');
+        $modal     = clone $rows->where('kelompok', 'Modal');
 
         $pendapatan = $rows->where('kelompok', 'Pendapatan')->sum('saldo');
-        $nonOp = $rows->where('kelompok', 'Non-Operasional')->sum('saldo');
-        $hpp = $rows->where('kelompok', 'HPP')->sum('saldo');
-        $biaya = $rows->where('kelompok', 'Biaya')->sum('saldo');
-        $labaBersih = ($pendapatan + $nonOp) - ($hpp + $biaya);
+        $hpp        = $rows->where('kelompok', 'HPP')->sum('saldo');
+        $biaya      = $rows->where('kelompok', 'Biaya')->sum('saldo');
+        $labaBersih = $pendapatan - $hpp - $biaya;
 
-        $modalTambahan = clone $modal;
         if (abs($labaBersih) > 0.001) {
-            $modalTambahan->push((object)[
-                'kode_anak' => '341',
-                'nama_rekening' => 'Laba / Rugi Tahun Berjalan',
-                'kelompok' => 'Modal',
-                'saldo' => $labaBersih,
+            $modal->push((object)[
+                'kode_anak'     => '32',
+                'kode_induk'    => '3',
+                'nama_rekening' => 'R/L Tahun Berjalan (SHU)',
+                'kelompok'      => 'Modal',
+                'saldo'         => $labaBersih,
             ]);
         }
 
-        $totalAktiva = $aktiva->sum('saldo');
+        $totalAktiva    = $aktiva->sum('saldo');
         $totalKewajiban = $kewajiban->sum('saldo');
-        $totalModal = $modalTambahan->sum('saldo');
-        $totalPassiva = $totalKewajiban + $totalModal;
+        $totalModal     = $modal->sum('saldo');
+        $totalPassiva   = $totalKewajiban + $totalModal;
 
         $namaBulan = $this->bulanLabel($bulan);
-        $filename = "Neraca_{$namaBulan}_{$tahun}.csv";
+        $filename  = "Neraca_{$namaBulan}_{$tahun}.csv";
 
         $headers = [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Type'        => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ];
 
-        return response()->stream(function () use ($aktiva, $kewajiban, $modalTambahan, $totalAktiva, $totalKewajiban, $totalModal, $totalPassiva, $namaBulan, $tahun) {
+        return response()->stream(function () use ($aktiva, $kewajiban, $modal, $totalAktiva, $totalKewajiban, $totalModal, $totalPassiva, $namaBulan, $tahun) {
             $handle = fopen('php://output', 'w');
             fputs($handle, "\xEF\xBB\xBF");
             fputcsv($handle, ['LAPORAN NERACA (BALANCE SHEET)']);
@@ -680,7 +527,7 @@ class LaporanController extends Controller
             fputcsv($handle, []);
 
             fputcsv($handle, ['MODAL / EKUITAS', '', '']);
-            foreach ($modalTambahan as $r) {
+            foreach ($modal as $r) {
                 fputcsv($handle, [$r->nama_rekening, $r->kode_anak, number_format((float) $r->saldo, 2, '.', '')]);
             }
             fputcsv($handle, ['TOTAL MODAL', '', number_format((float) $totalModal, 2, '.', '')]);
@@ -692,7 +539,7 @@ class LaporanController extends Controller
     }
 
     // =========================================================================
-    // 5. ARUS KAS â€” Belum Diimplementasi (butuh klasifikasi tambahan di COA)
+    // 5. ARUS KAS
     // =========================================================================
 
     public function arusKas(Request $request): View
@@ -700,30 +547,33 @@ class LaporanController extends Controller
         $idEntitas = app('entitas_aktif');
         [$tahun, $bulan] = $this->parsePeriode($request);
 
+        if ($idEntitas) {
+            \App\Services\TenantAkuntansiService::pastikanTahunTersedia((int) $idEntitas, $tahun);
+        }
+
         // 1. Dapatkan Laba Bersih Bulan Ini
-        // Sama dengan logika di labaRugi(), tapi hanya untuk 1 bulan terpilih
-        $kelompokLR = ['Pendapatan', 'HPP', 'Biaya', 'Non-Operasional'];
-        
-        $mutasiLR = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
-            ->where('bbp.periode_bulan', $bulan)
-            ->whereIn('c.kelompok', $kelompokLR)
+        $mutasiLR = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
+            ->whereIn('c.kelompok', ['Pendapatan', 'HPP', 'Biaya'])
+            ->where('c.is_transaction', 'T')
             ->select([
+                'c.kelompok',
                 'c.posisi_normal',
-                DB::raw('SUM(bbp.mutasi_debet) as m_debet'),
-                DB::raw('SUM(bbp.mutasi_kredit) as m_kredit'),
+                DB::raw('SUM(b.debet)  as m_debet'),
+                DB::raw('SUM(b.kredit) as m_kredit'),
             ])
-            ->groupBy('c.posisi_normal')
+            ->groupBy('c.kelompok', 'c.posisi_normal')
             ->get();
 
         $labaBersih = 0;
         foreach ($mutasiLR as $row) {
-            if ($row->posisi_normal === 'K') { // Pendapatan
-                $labaBersih += ($row->m_kredit - $row->m_debet);
-            } else { // Biaya & HPP
-                $labaBersih -= ($row->m_debet - $row->m_kredit);
+            if ($row->kelompok === 'Pendapatan') {
+                $labaBersih += ($row->posisi_normal === 'K') ? ($row->m_kredit - $row->m_debet) : ($row->m_debet - $row->m_kredit);
+            } else {
+                $labaBersih -= ($row->posisi_normal === 'D') ? ($row->m_debet - $row->m_kredit) : ($row->m_kredit - $row->m_debet);
             }
         }
 
@@ -731,82 +581,77 @@ class LaporanController extends Controller
         $prevTahun = ($bulan === 1) ? $tahun - 1 : $tahun;
         $prevBulan = ($bulan === 1) ? 12 : $bulan - 1;
 
-        $saldoSekarang = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $tahun)
-            ->where('bbp.periode_bulan', $bulan)
-            ->select('bbp.kode_anak', 'c.posisi_normal', 'bbp.saldo_akhir_debet as sd', 'bbp.saldo_akhir_kredit as sk')
+        $saldoSekarang = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $tahun)
+            ->where('b.bulan_jurnal', $bulan)
+            ->where('c.is_transaction', 'T')
+            ->groupBy('b.kode_anak', 'c.posisi_normal')
+            ->select('b.kode_anak', 'c.posisi_normal', DB::raw('SUM(b.saldo) as saldo'))
             ->get()->keyBy('kode_anak');
 
-        $saldoLalu = DB::table('buku_besar_periode as bbp')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'bbp.kode_anak')
-            ->when($idEntitas, fn($q) => $q->where('bbp.id_entitas', $idEntitas))
-            ->where('bbp.periode_tahun', $prevTahun)
-            ->where('bbp.periode_bulan', $prevBulan)
-            ->select('bbp.kode_anak', 'c.posisi_normal', 'bbp.saldo_akhir_debet as sd', 'bbp.saldo_akhir_kredit as sk')
+        $saldoLalu = DB::connection('akuntansi')->table('buku_besar as b')
+            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
+            ->when($idEntitas, fn($q) => $q->where('b.id_entitas', $idEntitas))
+            ->where('b.tahun_jurnal', $prevTahun)
+            ->where('b.bulan_jurnal', $prevBulan)
+            ->where('c.is_transaction', 'T')
+            ->groupBy('b.kode_anak', 'c.posisi_normal')
+            ->select('b.kode_anak', 'c.posisi_normal', DB::raw('SUM(b.saldo) as saldo'))
             ->get()->keyBy('kode_anak');
 
         $delta = function ($kodeAnakList) use ($saldoSekarang, $saldoLalu) {
             $selisih = 0;
             foreach ($kodeAnakList as $kode) {
-                $now = $saldoSekarang->get($kode);
+                $now  = $saldoSekarang->get($kode);
                 $past = $saldoLalu->get($kode);
-                
-                $valNow = 0;
-                if ($now) {
-                    $valNow = $now->posisi_normal === 'D' ? ($now->sd - $now->sk) : ($now->sk - $now->sd);
-                }
-                
-                $valPast = 0;
-                if ($past) {
-                    $valPast = $past->posisi_normal === 'D' ? ($past->sd - $past->sk) : ($past->sk - $past->sd);
-                }
-                
+                $valNow  = $now  ? (float) $now->saldo  : 0;
+                $valPast = $past ? (float) $past->saldo : 0;
                 $selisih += ($valNow - $valPast);
             }
             return $selisih;
         };
 
-        // Kumpulkan semua COA yang relevan
-        $semuaCoa = Coa::all();
-        
-        $akunKas        = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '111'))->pluck('kode_anak');
-        $akunPiutang    = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '113'))->pluck('kode_anak');
-        $akunPersediaan = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '112'))->pluck('kode_anak');
-        $akunAsetTetap  = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '12') && $c->posisi_normal === 'D')->pluck('kode_anak');
-        $akunAkumPenyusutan = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '12') && $c->posisi_normal === 'K')->pluck('kode_anak');
-        
-        $akunHutangLancar = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '21'))->pluck('kode_anak');
-        $akunHutangPanjang = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '22'))->pluck('kode_anak');
-        $akunModal      = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '3') && !str_contains(strtolower($c->nama_rekening), 'laba'))->pluck('kode_anak');
+        // WAJIB filter is_transaction = 'T' agar akun header/induk tidak dihitung ganda (rollup)
+        $semuaCoa = Coa::where('is_transaction', 'T')
+            ->where('is_active', true)
+            ->get();
 
-        // --- ARUS KAS OPERASI ---
-        $penyusutan = $delta($akunAkumPenyusutan); // Akumulasi bertambah = kas tidak keluar
-        $perubahanPiutang = -$delta($akunPiutang); // Piutang naik = minus kas
-        $perubahanPersediaan = -$delta($akunPersediaan);
-        $perubahanHutangLancar = $delta($akunHutangLancar); // Hutang naik = plus kas
+        $akunKas            = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '111'))->pluck('kode_anak');
+        $akunPiutang        = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '113') || str_contains(strtolower($c->nama_rekening), 'piutang'))->pluck('kode_anak');
+        $akunPersediaan     = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '112') && !str_contains(strtolower($c->nama_rekening), 'piutang'))->pluck('kode_anak');
+        $akunAsetTetap      = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '12') && $c->posisi_normal === 'D')->pluck('kode_anak');
+        $akunAkumPenyusutan = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '12') && $c->posisi_normal === 'K')->pluck('kode_anak');
+
+        $akunHutangLancar  = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '21'))->pluck('kode_anak');
+        $akunHutangPanjang = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '22'))->pluck('kode_anak');
+        $akunModal         = $semuaCoa->filter(fn($c) => str_starts_with($c->kode_anak, '3') && !str_contains(strtolower($c->nama_rekening), 'laba') && !str_contains(strtolower($c->nama_rekening), 'shu'))->pluck('kode_anak');
+
+        // Arus Kas Operasi
+        $penyusutan            = $delta($akunAkumPenyusutan);
+        $perubahanPiutang      = -$delta($akunPiutang);
+        $perubahanPersediaan   = -$delta($akunPersediaan);
+        $perubahanHutangLancar = $delta($akunHutangLancar);
 
         $arusKasOperasi = $labaBersih + $penyusutan + $perubahanPiutang + $perubahanPersediaan + $perubahanHutangLancar;
 
-        // --- ARUS KAS INVESTASI ---
-        $perubahanAsetTetap = -$delta($akunAsetTetap); // Beli aset (aset naik) = minus kas
-        $arusKasInvestasi = $perubahanAsetTetap;
+        // Arus Kas Investasi
+        $perubahanAsetTetap = -$delta($akunAsetTetap);
+        $arusKasInvestasi   = $perubahanAsetTetap;
 
-        // --- ARUS KAS PENDANAAN ---
+        // Arus Kas Pendanaan
         $perubahanHutangPanjang = $delta($akunHutangPanjang);
-        $perubahanModal = $delta($akunModal);
-        $arusKasPendanaan = $perubahanHutangPanjang + $perubahanModal;
+        $perubahanModal         = $delta($akunModal);
+        $arusKasPendanaan       = $perubahanHutangPanjang + $perubahanModal;
 
-        // --- TOTAL KENAIKAN / PENURUNAN KAS ---
         $netCashFlow = $arusKasOperasi + $arusKasInvestasi + $arusKasPendanaan;
 
-        // --- SALDO KAS ---
         $kasAwal = 0;
         foreach ($akunKas as $kode) {
             $past = $saldoLalu->get($kode);
             if ($past) {
-                $kasAwal += ($past->posisi_normal === 'D' ? ($past->sd - $past->sk) : ($past->sk - $past->sd));
+                $kasAwal += (float) $past->saldo;
             }
         }
         $kasAkhir = $kasAwal + $netCashFlow;
@@ -821,6 +666,3 @@ class LaporanController extends Controller
         ));
     }
 }
-
-
-

@@ -70,5 +70,11 @@
             <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Barang Rusak</h3>
             <p class="mt-2 text-sm text-ink-700">Catat barang rusak, tidak layak, atau perlu tindakan.</p>
         </a>
+
+        <a href="{{ route('gudang.pencocokan-surplus-defisit.index') }}" class="rounded-sm border border-paper-300 bg-paper-50 p-5 transition hover:border-sawah-400 hover:bg-sawah-50">
+            <p class="font-mono text-[11px] uppercase tracking-wide text-ink-600/60">Perencanaan</p>
+            <h3 class="mt-3 font-display text-xl font-semibold text-ink-900">Permintaan Pengadaan</h3>
+            <p class="mt-2 text-sm text-ink-700">Tinjau perencanaan pengadaan antar-desa dan permintaan dari modul Perencanaan.</p>
+        </a>
     </div>
 </x-layouts.app>

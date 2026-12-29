@@ -20,6 +20,11 @@ scratch_*.php
 scratch/
 fix_ledger.php
 *.zip
+*.rar
+*.mm
+kdmp_demo_tahap6.sql
+Akunting.xlsx
+COA (2).xlsx
 rekaman_video/
 scripts/
 

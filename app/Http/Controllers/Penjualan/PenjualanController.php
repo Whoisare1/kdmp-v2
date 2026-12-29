@@ -97,6 +97,7 @@ class PenjualanController extends ModuleCrudController
                     ->where('barang_per_koperasi.is_dijual', true);
             })
             ->where('master_barang.is_active', true)
+            ->where('master_barang.kode_barang', '<>', 'BRG-BERAS-MEDIUM')
             ->select('master_barang.*', 'barang_per_koperasi.harga_jual_standar')
             ->with(['satuanDasar', 'unitUsaha'])
             ->orderBy('master_barang.nama_barang')

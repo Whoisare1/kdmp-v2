@@ -11,6 +11,15 @@ use Illuminate\Support\Facades\Hash;
 class DemoPeranService
 {
     /**
+     * Tentukan apakah pintasan mode demo peran (login cepat tanpa password) diizinkan aktif.
+     * Di lingkungan produksi otomatis mati kecuali secara sadar diaktifkan lewat APP_DEMO_MODE=true.
+     */
+    public static function isDemoModeEnabled(): bool
+    {
+        return (bool) config('app.demo_mode', false);
+    }
+
+    /**
      * Definisi 7 peran utama berdasarkan urutan alur bisnis skripsi (Hulu ke Hilir).
      */
     public static function katalogPeran(): array
@@ -37,7 +46,7 @@ class DemoPeranService
                     'Order pembelian (PO) & kasir penjualan (POS)',
                     'Buku kas, piutang/hutang, dan laporan akuntansi',
                 ],
-                'grup_sidebar' => ['Survei & Pemetaan'],
+                'grup_sidebar' => ['Master Data', 'Survei & Pemetaan'],
                 'alur_kerja' => [
                     [
                         'langkah' => 1,
@@ -145,7 +154,7 @@ class DemoPeranService
                 'ringkasan' => 'Penanggung jawab stok fisik komoditas di gudang koperasi. Mengelola penerimaan barang masuk, memantau batch & tanggal kedaluwarsa, melakukan stock opname, mencatat kerusakan barang, serta mengatur pengiriman konsinyasi (titipan/barter) ke desa mitra.',
                 'data_dikelola' => [
                     'Posisi Stok Fisik Real, Batch & Tanggal Kedaluwarsa',
-                    'Penerimaan Barang (GRN) & Pencocokan Surplus-Defisit',
+                    'Penerimaan Barang (GRN) & Perencanaan Pengadaan',
                     'Stock Opname, Pencatatan Barang Rusak & Kartu Stok',
                     'Pengiriman, Retur & Rekonsiliasi Konsinyasi Antar-Desa',
                 ],
@@ -157,7 +166,7 @@ class DemoPeranService
                 'alur_kerja' => [
                     [
                         'langkah' => 1,
-                        'judul' => 'Pencocokan Surplus-Defisit & Penerimaan',
+                        'judul' => 'Perencanaan Pengadaan & Penerimaan',
                         'deskripsi' => 'Tindak lanjuti hasil neraca komoditas dan catat Penerimaan Barang masuk ke gudang.',
                         'route' => 'gudang.pencocokan-surplus-defisit.index',
                         'route_sekunder' => 'gudang.penerimaan.index',
@@ -328,17 +337,15 @@ class DemoPeranService
                     ],
                     [
                         'langkah' => 3,
-                        'judul' => 'Tutup Bulan & Tutup Tahun (SHU)',
-                        'deskripsi' => 'Kunci periode bulanan (termasuk penyusutan otomatis) dan jalankan tutup buku tahunan.',
-                        'route' => 'akuntansi.tutup-bulan.index',
-                        'route_sekunder' => 'akuntansi.tutup-tahun.index',
-                        'label_sekunder' => 'Tutup Tahun',
+                        'judul' => 'Tutup Buku (Akhir Tahun)',
+                        'deskripsi' => 'Finalisasi pembukuan 12 bulan dan kunci periode buku tahunan.',
+                        'route' => 'akuntansi.tutup-buku.index',
                         'ikon' => '🔒',
                     ],
                     [
                         'langkah' => 4,
                         'judul' => 'Laporan Keuangan Koperasi',
-                        'deskripsi' => 'Cetak & ekspor Neraca Saldo, Buku Besar, Laporan Laba Rugi, Neraca Posisi, dan Arus Kas.',
+                        'deskripsi' => 'Cetak & ekspor Buku Besar, Laporan Laba Rugi, dan Neraca Posisi.',
                         'route' => 'akuntansi.laporan.laba-rugi',
                         'route_sekunder' => 'akuntansi.laporan.neraca',
                         'label_sekunder' => 'Laporan Neraca',
@@ -426,11 +433,11 @@ class DemoPeranService
                 'aksi' => [
                     [
                         'step' => '1A',
-                        'judul' => 'Verifikasi Master Data (Barang, Pihak, Gudang, Kas & Bank, Periode)',
-                        'deskripsi' => 'Pastikan master barang, satuan konversi, gudang, akun kas/bank, pihak mitra, dan periode buku berstatus OPEN.',
-                        'route' => 'master.kas-bank.index',
-                        'route_sekunder' => 'master.barang.index',
-                        'label_sekunder' => 'Master Barang',
+                        'judul' => 'Verifikasi Master Data (Barang, Pihak, Gudang)',
+                        'deskripsi' => 'Pastikan master barang, satuan konversi, gudang, dan pihak mitra sudah siap.',
+                        'route' => 'master.barang.index',
+                        'route_sekunder' => 'master.gudang.index',
+                        'label_sekunder' => 'Master Gudang',
                         'peran_akses' => 'manajer',
                     ],
                     [
@@ -438,8 +445,8 @@ class DemoPeranService
                         'judul' => 'Input Saldo Awal Modal Kas & Neraca Pembuka',
                         'deskripsi' => 'Buka Akuntansi ➔ Saldo Awal. Isi Kas Utama (D) dan Ekuitas / Modal Awal Desa (K), lalu Simpan.',
                         'route' => 'akuntansi.saldo-awal.index',
-                        'route_sekunder' => 'master.periode.index',
-                        'label_sekunder' => 'Cek Periode',
+                        'route_sekunder' => 'master.coa.index',
+                        'label_sekunder' => 'Chart of Accounts',
                         'peran_akses' => 'akuntan',
                     ],
                     [
@@ -527,7 +534,7 @@ class DemoPeranService
                     [
                         'step' => '3C',
                         'judul' => 'Perbandingan Harga & Terbitkan Permintaan Pengadaan (PR)',
-                        'deskripsi' => 'Bandingkan harga pemasok/desa mitra dan buat serta setujui PR untuk komoditas defisit.',
+                        'deskripsi' => 'Bandingkan harga, buat draft PR, lalu ajukan ke Gudang untuk diperiksa dan disetujui.',
                         'route' => 'perencanaan.rekomendasi-pengadaan.index',
                         'route_sekunder' => 'perencanaan.perbandingan-harga.index',
                         'label_sekunder' => 'Perbandingan Harga',
@@ -623,11 +630,11 @@ class DemoPeranService
                     ],
                     [
                         'step' => '6B',
-                        'judul' => 'Pencocokan Surplus-Defisit & Konsinyasi Antar-Desa',
+                        'judul' => 'Perencanaan Pengadaan & Konsinyasi Antar-Desa',
                         'deskripsi' => 'Cocokkan desa mitra defisit lalu kirim barang konsinyasi (KTK) atau kelola setoran titip jual.',
                         'route' => 'konsinyasi.pengiriman.index',
                         'route_sekunder' => 'gudang.pencocokan-surplus-defisit.index',
-                        'label_sekunder' => 'Pencocokan Surplus-Defisit',
+                        'label_sekunder' => 'Perencanaan Pengadaan',
                         'peran_akses' => 'admin_gudang',
                     ],
                 ],
@@ -697,29 +704,20 @@ class DemoPeranService
             ],
             9 => [
                 'tahap' => 9,
-                'judul' => 'Tutup Bulan (8 Validasi), Tutup Tahun (SHU) & Laporan Keuangan',
+                'judul' => 'Laporan Keuangan, Penyusutan Aset & Tutup Buku Akhir Tahun',
                 'judul_singkat' => 'Tutup Buku & Laporan',
                 'ikon' => '🔒',
                 'peran_kode' => 'akuntan',
                 'peran_nama' => 'Akuntan & Bendahara',
-                'tujuan' => 'Mengunci pembukuan bulanan (setelah lulus 8 validasi integritas), mencetak/ekspor laporan keuangan (PDF & CSV), serta menjalankan Tutup Tahun & Pembagian SHU.',
+                'tujuan' => 'Mencetak/ekspor laporan keuangan (Buku Besar, Laba Rugi, Neraca, Arus Kas), memastikan penyusutan aset tetap tercatat, serta memfinalisasi Tutup Buku akhir tahun.',
                 'efek_jurnal_aturan' => [
-                    '8 Validasi Wajib Tutup Bulan: 1) Tanpa draft; 2) Semua jurnal POSTED; 3) D=K; 4) Stok BB=Gudang; 5) Piutang BB=Sub-ledger; 6) Hutang BB=Sub-ledger; 7) Konsinyasi BB=Stok; 8) Piutang Konsinyasi A = Hutang Konsinyasi B.',
-                    'Tutup Tahun: Bulan 1–13 CLOSED ➔ Jurnal Penutup akun 4,5,6,7 ke Ikhtisar (811) ➔ SHU (341) ➔ Pembagian SHU sesuai config_shu (331,332,333,334,2116) ➔ Tahun LOCKED.',
+                    'Laporan Instan V2: Buku Besar 12 bulan & Neraca dibaca langsung dari saldo pre-calculated hasil Stored Procedure (sp_posting_jurnal_v2) beserta rollup akun induk.',
+                    'Tutup Buku Akhir Tahun (Grace Period s.d. Maret): otomatis melengkapi penyusutan aset tetap bulan 1–12 ➔ bentuk buku_besar tahun N+1 (sp_perpanjang_v2) ➔ buat Jurnal Penutup TTP-{tahun} menolkan Pendapatan/HPP/Biaya ke Modal (31) ➔ kunci periode di periode_tutup.',
                 ],
                 'aksi' => [
                     [
                         'step' => '9A',
-                        'judul' => 'Tutup Bulan (8 Validasi + Penyusutan Aset Tetap)',
-                        'deskripsi' => 'Jalankan validasi integritas 8 lapis dan kunci buku bulan berjalan ke tabel buku_besar_periode.',
-                        'route' => 'akuntansi.tutup-bulan.index',
-                        'route_sekunder' => 'akuntansi.aset-tetap.index',
-                        'label_sekunder' => 'Aset Tetap',
-                        'peran_akses' => 'akuntan',
-                    ],
-                    [
-                        'step' => '9B',
-                        'judul' => 'Ekspor & Cetak Laporan Keuangan (Laba Rugi, Neraca, Arus Kas)',
+                        'judul' => 'Ekspor & Cetak Laporan Keuangan (Buku Besar, Laba Rugi, Neraca)',
                         'deskripsi' => 'Pastikan Neraca BALANCE (Aktiva = Passiva) dan unduh laporan format CSV/PDF untuk lampiran.',
                         'route' => 'akuntansi.laporan.neraca',
                         'route_sekunder' => 'akuntansi.laporan.laba-rugi',
@@ -727,12 +725,12 @@ class DemoPeranService
                         'peran_akses' => 'akuntan',
                     ],
                     [
-                        'step' => '9C',
-                        'judul' => 'Konfigurasi SHU & Tutup Buku Akhir Tahun (Bulan 1–13)',
-                        'deskripsi' => 'Tutup buku tahunan untuk membentuk jurnal penutup, pembagian SHU anggota, dan carry-forward neraca.',
-                        'route' => 'akuntansi.tutup-tahun.index',
-                        'route_sekunder' => 'akuntansi.config-shu.index',
-                        'label_sekunder' => 'Config SHU',
+                        'step' => '9B',
+                        'judul' => 'Tutup Buku Akhir Tahun (Grace Period s.d. Maret)',
+                        'deskripsi' => 'Tutup buku tahunan untuk memindahkan saldo akhir 12 bulan ke Neraca dan kunci periode.',
+                        'route' => 'akuntansi.tutup-buku.index',
+                        'route_sekunder' => 'akuntansi.aset-tetap.index',
+                        'label_sekunder' => 'Aset Tetap',
                         'peran_akses' => 'akuntan',
                     ],
                 ],

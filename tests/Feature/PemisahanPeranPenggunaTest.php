@@ -59,9 +59,9 @@ class PemisahanPeranPenggunaTest extends TestCase
         $resJual = $this->actingAs($this->gudang)->get('/penjualan/penjualan');
         $this->assertEquals(403, $resJual->status(), 'Admin Gudang harus ditolak 403 saat mengakses /penjualan/penjualan');
 
-        // 3. Admin gudang ditolak di tutup bulan
-        $resTutup = $this->actingAs($this->gudang)->get('/akuntansi/tutup-bulan');
-        $this->assertEquals(403, $resTutup->status(), 'Admin Gudang harus ditolak 403 saat mengakses /akuntansi/tutup-bulan');
+        // 3. Admin gudang ditolak di tutup buku
+        $resTutup = $this->actingAs($this->gudang)->get('/akuntansi/tutup-buku');
+        $this->assertEquals(403, $resTutup->status(), 'Admin Gudang harus ditolak 403 saat mengakses /akuntansi/tutup-buku');
     }
 
     public function test_surveyor_dapat_akses_survei_tapi_ditolak_di_gudang_dan_penjualan(): void
