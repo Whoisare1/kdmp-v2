@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
  * Yang dilakukan migration ini secara otomatis & idempoten:
  *   1. Melepas foreign key lama di database utama yang merujuk ke tabel akuntansi.
  *   2. Menghapus tabel/view/SP akuntansi lama dari database utama (karena akuntansi
- *      dipisah ke database masing-masing entitas: kdmp_acc_{id}).
+ *      dipisah ke database masing-masing entitas: ent_acc_{id}).
  *   3. Memastikan kolom `api_key` dan `database_akuntansi` tersedia di tabel `entitas`.
  *   4. Menjalankan provisioning otomatis seluruh database akuntansi entitas terdaftar
  *      dengan tepat 6 tabel konsep dosen:

@@ -67,7 +67,7 @@ class KeamananDemoDanApiKeyTest extends TestCase
         $this->assertNull($entitas->database_akuntansi);
 
         $entitas->api_key = $key1;
-        $entitas->database_akuntansi = 'kdmp_acc_999';
+        $entitas->database_akuntansi = 'ent_acc_999';
 
         $serialized = $entitas->toArray();
         $this->assertArrayNotHasKey('api_key', $serialized);
@@ -103,7 +103,7 @@ class KeamananDemoDanApiKeyTest extends TestCase
     {
         $entitas = new Entitas();
         $entitas->id_entitas = 99999;
-        $entitas->database_akuntansi = 'kdmp_acc_1`; DROP TABLE pengguna; --';
+        $entitas->database_akuntansi = 'ent_acc_1`; DROP TABLE pengguna; --';
 
         $this->expectException(\InvalidArgumentException::class);
         \App\Services\TenantAkuntansiService::provisionTenantDatabase($entitas);

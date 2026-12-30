@@ -26,7 +26,7 @@ use Tests\TestCase;
  *  7. Aset Tetap Opsi A + Penyusutan Otomatis + Kontra-Aset Neraca Balance
  *  8. REST API V2 (Auth 401, Ingestion, Jurnal, Buku Besar, Neraca)
  *  9. Tutup Buku Akhir Tahun (TTP, sp_perpanjang_v2 N+1, kunci periode_tutup, transaksi tahun N+1)
- * 10. Isolasi Multi-Tenant (database-per-tenant kdmp_acc_1 vs kdmp_acc_2)
+ * 10. Isolasi Multi-Tenant (database-per-tenant ent_acc_1 vs ent_acc_2)
  */
 class AuditAkuntansiV2KomprehensifTest extends TestCase
 {

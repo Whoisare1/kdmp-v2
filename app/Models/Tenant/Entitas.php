@@ -6,6 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class Entitas extends Model
 {
+    /**
+     * Tabel entitas selalu berada di database utama. Ditetapkan eksplisit agar
+     * relasi dari model berkoneksi 'akuntansi' (mis. Jurnal) tidak ikut mencari
+     * tabel ini di database tenant ent_acc_*.
+     */
+    protected $connection = 'mysql';
     protected $table = 'entitas';
     protected $primaryKey = 'id_entitas';
 
