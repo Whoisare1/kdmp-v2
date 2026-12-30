@@ -182,5 +182,38 @@ class GudangPermintaanAntarEntitasTest extends TestCase
             ->get(route('gudang.pencocokan-surplus-defisit.index'));
         $penerima->assertOk();
         $penerima->assertSee('Beras Dummy');
+
+        $suffix = bin2hex(random_bytes(5));
+        $idWilayahLuar = DB::table('wilayah')->insertGetId([
+            'tingkat' => 'desa',
+            'nama' => 'Dummy Entitas Luar '.$suffix,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $idEntitasLuar = DB::table('entitas')->insertGetId([
+            'kode_entitas' => 'DML-'.$suffix,
+            'nama_entitas' => 'Entitas Dummy Luar',
+            'jenis_entitas' => 'Koperasi Desa',
+            'id_wilayah' => $idWilayahLuar,
+            'tahun_buku_awal' => now()->year,
+            'is_active' => true,
+            'status' => 'APPROVED',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $penggunaLuar = Pengguna::query()->create([
+            'id_entitas' => $idEntitasLuar,
+            'nama' => 'Pengguna Dummy Entitas Luar',
+            'email' => 'luar-'.$suffix.'@example.test',
+            'password' => 'password',
+            'is_active' => true,
+        ]);
+        $peranGudang = Peran::query()->where('kode', 'admin_gudang')->firstOrFail();
+        $penggunaLuar->peran()->attach($peranGudang->id_peran);
+
+        $luar = $this->actingAs($penggunaLuar)
+            ->get(route('gudang.pencocokan-surplus-defisit.index'));
+        $luar->assertOk();
+        $luar->assertDontSee('Beras Dummy');
     }
 }

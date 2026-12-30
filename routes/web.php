@@ -137,6 +137,10 @@ Route::middleware('auth')->group(function () {
             ->only(['index', 'show']);
         Route::resource('neraca-komoditas', NeracaKomoditasController::class)
             ->only(['index', 'show']);
+        Route::post('rekomendasi-pengadaan/siarkan', [PermintaanAntarEntitasController::class, 'broadcast'])
+            ->name('rekomendasi-pengadaan.broadcast');
+        Route::post('rekomendasi-pengadaan/ajukan-ke-gudang', [PermintaanAntarEntitasController::class, 'store'])
+            ->name('rekomendasi-pengadaan.ajukan-ke-gudang');
         Route::post('neraca-komoditas/{hasil}/ajukan-ke-gudang', [NeracaKomoditasController::class, 'ajukanKeGudang'])
             ->name('neraca-komoditas.ajukan-ke-gudang');
         Route::get('laporan', [LaporanM2Controller::class, 'index'])->name('laporan.index');
@@ -157,10 +161,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [GudangDashboardController::class, 'index'])->name('index');
         Route::get('pencocokan-surplus-defisit', [PencocokanSurplusDefisitController::class, 'index'])
             ->name('pencocokan-surplus-defisit.index');
-        Route::get('permintaan-pengadaan', [GudangPermintaanPengadaanController::class, 'index'])
-            ->name('permintaan-pengadaan.index');
-        Route::get('permintaan-pengadaan/{id}', [GudangPermintaanPengadaanController::class, 'show'])
-            ->whereNumber('id')->name('permintaan-pengadaan.show');
         Route::patch('permintaan-pengadaan/{id}/status', [GudangPermintaanPengadaanController::class, 'updateStatus'])
             ->whereNumber('id')->name('permintaan-pengadaan.update-status');
         Route::post('permintaan-antar-entitas', [PermintaanAntarEntitasController::class, 'store'])

@@ -11,10 +11,30 @@ use App\Models\Perencanaan\StandarKebutuhanKomoditas;
 use App\Models\Tenant\Entitas;
 use App\Models\Tenant\Wilayah;
 use App\Services\Perencanaan\KalkulasiKebutuhanService;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class KalkulasiAkgDanKomparasiDesaTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        DB::table('master_unit_usaha')->updateOrInsert(
+            ['id_unit_usaha' => 1],
+            [
+                'kode_unit_usaha' => 'SEMBAKO-TEST',
+                'nama_unit_usaha' => 'Sembako Test',
+                'kode_akun_persediaan' => '11231',
+                'kode_akun_pendapatan_anggota' => '41',
+                'kode_akun_pendapatan_non_anggota' => '41',
+                'kode_akun_hpp' => '431',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
+    }
+
     public function test_akg_balita_nol_tetap_dihitung_valid_tanpa_error(): void
     {
         $wilayah = Wilayah::firstOrCreate(
@@ -154,10 +174,10 @@ class KalkulasiAkgDanKomparasiDesaTest extends TestCase
         $response = $this->actingAs($user)->get(route('perencanaan.laporan.index'));
 
         $response->assertOk();
-        $response->assertSee('Komoditas Defisit');
-        $response->assertSee('Komoditas Surplus');
-        $response->assertSee('Sektor');
-        $response->assertSee('Rincian lengkap neraca');
+        $response->assertSee('Notifikasi Surplus &amp; Defisit', false);
+        $response->assertSee('Ajukan rekomendasi');
+        $response->assertSee('Kategori');
+        $response->assertSee('Tindak lanjut');
         $response->assertSee('<details', false);
         $response->assertDontSee('<details open', false);
     }

@@ -22,7 +22,7 @@ class CekStokMinimumNotifikasi extends Command
      *
      * @var string
      */
-    protected $description = 'Kirim notifikasi database ke admin_gudang jika ada barang yang stoknya menyentuh atau di bawah stok minimum';
+    protected $description = 'Kirim notifikasi stok minimum ke admin_gudang dan rekomendasi pengadaan ke perencana koperasi';
 
     /**
      * Execute the console command.
@@ -114,7 +114,7 @@ class CekStokMinimumNotifikasi extends Command
                 $pengguna->notify(new AppNotification(
                     title: "Stok Menipis: {$barang->nama_barang}",
                     message: "Stok {$barang->nama_barang} tinggal {$barang->qty_tersedia} {$barang->kode_satuan}, di bawah minimum {$barang->stok_minimum} {$barang->kode_satuan}.",
-                    url: route('gudang.stok.index') . '?status=menipis',
+                    url: route('gudang.stok.index', ['status' => 'menipis'], false),
                     data: [
                         'type'        => 'stok_minimum',
                         'id_barang'   => $barang->id_barang,

@@ -21,8 +21,19 @@ class NotificationController extends Controller
             ? $user->unreadNotifications()
             : $user->notifications();
 
+        $notifications = $query->latest()->paginate(20)->withQueryString();
+        $notifications->getCollection()->transform(function ($notification) use ($request) {
+            $data = $notification->data;
+            if (! empty($data['url'])) {
+                $data['url'] = $this->urlPadaAplikasiAktif($data['url'], $request);
+                $notification->setAttribute('data', $data);
+            }
+
+            return $notification;
+        });
+
         return view('notifications.index', [
-            'notifications' => $query->latest()->paginate(20)->withQueryString(),
+            'notifications' => $notifications,
             'filterStatus' => $filterStatus,
             'unreadCount' => $user->unreadNotifications()->count(),
         ]);
@@ -41,5 +52,36 @@ class NotificationController extends Controller
         auth()->user()->unreadNotifications()->update(['read_at' => now()]);
 
         return back()->with('status', 'Semua notifikasi ditandai sudah dibaca.');
+    }
+
+    private function urlPadaAplikasiAktif(string $url, Request $request): string
+    {
+        $parsed = parse_url($url);
+        if ($parsed === false || empty($parsed['host'])) {
+            return $url;
+        }
+
+        $appHost = parse_url((string) config('app.url'), PHP_URL_HOST);
+        $hostYangDianggapInternal = array_filter([
+            strtolower($request->getHost()),
+            is_string($appHost) ? strtolower($appHost) : null,
+            'localhost',
+            '127.0.0.1',
+            '::1',
+        ]);
+
+        if (! in_array(strtolower($parsed['host']), $hostYangDianggapInternal, true)) {
+            return $url;
+        }
+
+        $urlRelatif = $parsed['path'] ?? '/';
+        if (isset($parsed['query'])) {
+            $urlRelatif .= '?'.$parsed['query'];
+        }
+        if (isset($parsed['fragment'])) {
+            $urlRelatif .= '#'.$parsed['fragment'];
+        }
+
+        return $urlRelatif;
     }
 }

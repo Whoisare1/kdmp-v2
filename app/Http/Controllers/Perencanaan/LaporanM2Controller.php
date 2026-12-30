@@ -50,6 +50,7 @@ class LaporanM2Controller extends Controller
         $status = $request->query('status');
 
         $query = HasilKalkulasi::with(['komoditas', 'wilayah'])
+            ->whereHas('komoditas', fn ($q) => $q->where('is_active', true))
             ->where('id_wilayah', $idWilayah)
             ->where('tahun', $tahun)
             ->where('status', 'disetujui')

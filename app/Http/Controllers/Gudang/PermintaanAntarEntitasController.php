@@ -6,9 +6,13 @@ use App\Http\Controllers\Concerns\ResolvesWilayahAktif;
 use App\Http\Controllers\Controller;
 use App\Models\Gudang\PermintaanAntarEntitas;
 use App\Models\Gudang\RekomendasiSurplusDefisit;
+use App\Models\Master\Barang;
+use App\Models\Master\Gudang;
+use App\Models\Master\UnitUsaha;
 use App\Models\Pengguna;
 use App\Models\Perencanaan\HasilKalkulasi;
 use App\Models\Perencanaan\KebutuhanKomoditas;
+use App\Models\Perencanaan\PermintaanPengadaan;
 use App\Models\Tenant\Entitas;
 use App\Notifications\AppNotification;
 use App\Services\Gudang\StokPerencanaanService;
@@ -103,7 +107,6 @@ class PermintaanAntarEntitasController extends Controller
                 $hasilPenjual = $pengajuSebagaiPenjual ? $hasilPengaju : $hasilPenerima;
                 $hasilPembeli = $pengajuSebagaiPenjual ? $hasilPenerima : $hasilPengaju;
                 $komoditasId = (int) $hasilPengaju->id_komoditas;
-
                 $idEntitasPenjual = $pengajuSebagaiPenjual
                     ? $entitasId
                     : (int) $entitasPenerima->id_entitas;
@@ -111,6 +114,11 @@ class PermintaanAntarEntitasController extends Controller
                     ? (int) $entitasPenerima->id_entitas
                     : $entitasId;
 
+                // Tahap ini adalah pengajuan rekomendasi, bukan reservasi stok.
+                // Stok fisik dapat belum tercatat karena justru menunggu
+                // pemeriksaan Admin Gudang desa tujuan. Kuantitas awal memakai
+                // neraca resmi; validasi dan reservasi stok dilakukan saat
+                // rekomendasi disetujui/dilempar oleh Gudang.
                 $stokPenjual = $this->stokPerencanaan->tersedia(
                     $idEntitasPenjual,
                     $komoditasId,
@@ -128,18 +136,16 @@ class PermintaanAntarEntitasController extends Controller
                     $satuanPengaju,
                 );
 
-                $qtyPenjual = $this->stokPerencanaan->jumlahTindakLanjut(
-                    'surplus',
-                    (float) $hasilPenjual->selisih,
-                    $stokPenjual,
-                    $stokDapatDijual,
-                );
-                $qtyPembeli = $this->stokPerencanaan->jumlahTindakLanjut(
-                    'defisit',
-                    (float) $hasilPembeli->selisih,
-                    $stokPembeli,
-                    0,
-                );
+                // Jika saldo sudah tersedia, gunakan saldo terkonversi agar
+                // pengajuan tidak melebihi stok nyata. Jika saldo masih 0,
+                // izinkan rekomendasi berdasarkan neraca agar notifikasi tetap
+                // sampai ke Gudang untuk diverifikasi.
+                $qtyPenjual = $stokPenjual > 0
+                    ? $this->stokPerencanaan->jumlahTindakLanjut('surplus', (float) $hasilPenjual->selisih, $stokPenjual, $stokDapatDijual)
+                    : abs((float) $hasilPenjual->selisih);
+                $qtyPembeli = $stokPembeli > 0
+                    ? $this->stokPerencanaan->jumlahTindakLanjut('defisit', (float) $hasilPembeli->selisih, $stokPembeli, 0)
+                    : abs((float) $hasilPembeli->selisih);
                 $qtyRekomendasi = min($qtyPenjual, $qtyPembeli);
 
                 if ($qtyRekomendasi <= 0) {
@@ -165,7 +171,7 @@ class PermintaanAntarEntitasController extends Controller
                     ]);
                 }
 
-            return PermintaanAntarEntitas::query()->create([
+            $permintaan = PermintaanAntarEntitas::query()->create([
                     'id_entitas_pengaju' => $entitasId,
                     'id_entitas_penerima' => (int) $entitasPenerima->id_entitas,
                     'id_hasil_pengaju' => $hasilPengaju->id_hasil,
@@ -181,6 +187,12 @@ class PermintaanAntarEntitasController extends Controller
                     'tgl_persetujuan_pengaju' => now(),
                     'created_by' => auth()->id(),
             ]);
+
+            // Pengajuan manual dan siaran memakai jalur bisnis yang sama:
+            // selalu buat PR resmi ke Gudang desa pengaju secara idempoten.
+            $this->buatPermintaanPengadaanOtomatis($hasilPengaju);
+
+            return $permintaan;
         });
 
         $namaPengaju = Entitas::query()->whereKey($entitasId)->value('nama_entitas') ?? 'Desa mitra';
@@ -202,6 +214,156 @@ class PermintaanAntarEntitasController extends Controller
         );
 
         return redirect()->back()->with('success', 'Permintaan Gudang berhasil dikirim sebagai informasi tindak lanjut. Tidak ada stok atau transaksi yang diubah.');
+    }
+
+    /**
+     * Siarkan satu kebutuhan ke seluruh desa yang mempunyai status berlawanan.
+     * Masing-masing pasangan tetap menjadi permintaan terpisah agar persetujuan
+     * dan audit antar-entitas tetap tercatat.
+     */
+    public function broadcast(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'id_hasil' => ['required', 'integer', 'exists:hasil_kalkulasi,id_hasil'],
+        ]);
+
+        $wilayahId = $this->wilayahAktifId();
+        $hasil = HasilKalkulasi::query()->findOrFail((int) $validated['id_hasil']);
+        abort_unless((int) $hasil->id_wilayah === $wilayahId, 403, 'Hasil kalkulasi bukan milik desa aktif.');
+
+        $statusLawan = $hasil->status_surplus_defisit === 'surplus' ? 'defisit' : 'surplus';
+        $calon = HasilKalkulasi::query()
+            ->where('id_wilayah', '!=', $wilayahId)
+            ->where('id_komoditas', $hasil->id_komoditas)
+            ->where('tahun', $hasil->tahun)
+            ->where('bulan', $hasil->bulan)
+            ->where('status_surplus_defisit', $statusLawan)
+            ->where('status', 'disetujui')
+            ->whereRaw('hasil_kalkulasi.versi = (SELECT MAX(h2.versi) FROM hasil_kalkulasi h2 WHERE h2.id_wilayah = hasil_kalkulasi.id_wilayah AND h2.id_komoditas = hasil_kalkulasi.id_komoditas AND h2.tahun = hasil_kalkulasi.tahun AND h2.bulan = hasil_kalkulasi.bulan)')
+            ->whereHas('wilayah', fn ($query) => $query
+                ->where('tingkat', 'desa')
+                ->whereHas('entitas', fn ($entitas) => $entitas
+                    ->where('is_active', true)
+                    ->where('status', 'APPROVED')))
+            ->orderByDesc('selisih')
+            ->get();
+
+        if ($calon->isEmpty()) {
+            return redirect()->back()->with('error', 'Belum ada desa lain yang cocok untuk komoditas dan periode ini. PR belum dibuat.');
+        }
+
+        // PR dibuat setelah pasangan desa terbukti tersedia. PR hanya dibuat
+        // sekali untuk hasil kalkulasi yang sama; siaran antar-desa tetap
+        // dicatat terpisah sebagai kandidat pemasok.
+        $prOtomatis = $this->buatPermintaanPengadaanOtomatis($hasil);
+
+        $terkirim = 0;
+        foreach ($calon as $pasangan) {
+            try {
+                $this->store(Request::create('/', 'POST', [
+                    'id_hasil_pengaju' => $hasil->id_hasil,
+                    'id_hasil_penerima' => $pasangan->id_hasil,
+                ]));
+                $terkirim++;
+            } catch (ValidationException|NotFoundHttpException) {
+                // Stok atau pasangan dapat berubah saat siaran berjalan;
+                // pasangan lain tetap dicoba tanpa membatalkan seluruh siaran.
+            }
+        }
+
+        return redirect()->back()->with(
+            $terkirim > 0 ? 'success' : 'error',
+            $terkirim > 0
+                ? "PR {$prOtomatis->kode_permintaan} otomatis masuk ke Gudang dan dikirim ke {$terkirim} desa yang cocok. Gudang harus menyetujui PR terlebih dahulu."
+                : 'Tidak ada desa yang dapat menerima rekomendasi pada periode ini.',
+        );
+    }
+
+    private function buatPermintaanPengadaanOtomatis(HasilKalkulasi $hasil): PermintaanPengadaan
+    {
+        $entitasId = $this->entitasAktifId();
+        $barang = Barang::query()
+            ->where('id_komoditas', $hasil->id_komoditas)
+            ->where('is_active', true)
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('master_barang', 'id_entitas'), function ($query) use ($entitasId): void {
+                $query->where(fn ($q) => $q->where('id_entitas', $entitasId)->orWhereNull('id_entitas'));
+            })
+            ->orderByDesc('id_barang')
+            ->first();
+        $gudang = Gudang::query()
+            ->where('id_entitas', $entitasId)
+            ->where('is_active', true)
+            ->orderBy('id_gudang')
+            ->first();
+        $unitUsahaId = $hasil->id_unit_usaha_rekomendasi
+            ?? $barang?->id_unit_usaha
+            ?? UnitUsaha::where('kode_unit_usaha', 'SEMBAKO')->value('id_unit_usaha')
+            ?? UnitUsaha::value('id_unit_usaha');
+
+        if (! $barang || ! $gudang || ! $unitUsahaId) {
+            throw ValidationException::withMessages([
+                'id_hasil' => 'PR otomatis belum dapat dibuat karena master barang, gudang, atau unit usaha belum lengkap.',
+            ]);
+        }
+
+        $existing = PermintaanPengadaan::query()
+            ->where('id_entitas', $entitasId)
+            ->whereHas('detail', fn ($query) => $query->where('id_hasil', $hasil->id_hasil))
+            ->whereNotIn('status', ['ditolak', 'dibatalkan'])
+            ->latest('id_permintaan')
+            ->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $jumlah = abs((float) $hasil->selisih);
+        if ($jumlah <= 0) {
+            throw ValidationException::withMessages([
+                'id_hasil' => 'Jumlah rekomendasi pengadaan tidak valid.',
+            ]);
+        }
+
+        $pr = DB::transaction(function () use ($entitasId, $hasil, $barang, $gudang, $unitUsahaId, $jumlah): PermintaanPengadaan {
+            $pr = PermintaanPengadaan::create([
+                'id_entitas' => $entitasId,
+                'kode_permintaan' => PermintaanPengadaan::generateKode($entitasId),
+                'tgl_pengajuan' => now()->toDateString(),
+                'id_unit_usaha' => $unitUsahaId,
+                'id_gudang' => $gudang->id_gudang,
+                'total_nilai' => 0,
+                'status' => 'diajukan',
+                'catatan' => 'PR otomatis dari rekomendasi surplus/defisit Perencanaan. Menunggu persetujuan Gudang.',
+                'created_by' => auth()->id(),
+            ]);
+            $pr->detail()->create([
+                'id_barang' => $barang->id_barang,
+                'id_hasil' => $hasil->id_hasil,
+                'jumlah_diminta' => $jumlah,
+                'harga_perkiraan' => 0,
+                'subtotal' => 0,
+            ]);
+
+            return $pr;
+        });
+
+        $penerima = Pengguna::query()
+            ->where('id_entitas', $entitasId)
+            ->where('is_active', true)
+            ->whereHas('peran', fn ($query) => $query->whereIn('kode', ['admin_gudang', 'manajer']))
+            ->get();
+        $notifikasi = new AppNotification(
+            title: "PR {$pr->kode_permintaan} menunggu persetujuan Gudang",
+            message: 'Rekomendasi Perencanaan otomatis masuk sebagai Permintaan Pengadaan dan menunggu pemeriksaan Gudang.',
+            url: route('gudang.pencocokan-surplus-defisit.index').'#permintaan-pengadaan',
+            data: [
+                'type' => 'permintaan_pengadaan_diajukan',
+                'id_entitas' => $entitasId,
+                'id_permintaan' => $pr->id_permintaan,
+            ],
+        );
+        $penerima->each(fn (Pengguna $pengguna) => $pengguna->notify($notifikasi));
+
+        return $pr;
     }
 
     public function respond(Request $request, int $id): RedirectResponse
@@ -335,6 +497,23 @@ class PermintaanAntarEntitasController extends Controller
             $rekomendasi->update(['status' => 'menunggu']);
             $permintaan->update(['status' => 'dilempar']);
 
+            // Pola lelang: pemenang ditetapkan setelah rekomendasi pertama
+            // berhasil dibuat dan reservasi stok berhasil dilakukan. Persetujuan
+            // saja belum cukup karena belum menjamin komoditas tersedia.
+            PermintaanAntarEntitas::query()
+                ->where('id_permintaan_gudang', '!=', $permintaan->id_permintaan_gudang)
+                ->whereIn('status', ['terkirim', 'disetujui'])
+                ->where(function ($query) use ($permintaan): void {
+                    $query->where('id_hasil_pengaju', $permintaan->id_hasil_pengaju)
+                        ->orWhere('id_hasil_penerima', $permintaan->id_hasil_pengaju)
+                        ->orWhere('id_hasil_pengaju', $permintaan->id_hasil_penerima)
+                        ->orWhere('id_hasil_penerima', $permintaan->id_hasil_penerima);
+                })
+                ->update([
+                    'status' => 'ditolak',
+                    'updated_at' => now(),
+                ]);
+
             return false;
         });
 
@@ -376,7 +555,24 @@ class PermintaanAntarEntitasController extends Controller
             ->pluck('satuan')
             ->map(fn ($value): string => strtoupper(trim((string) $value)))->unique();
 
-        return $satuan->count() === 1 ? $satuan->first() : null;
+        if ($satuan->count() === 1) {
+            return $satuan->first();
+        }
+
+        // Hasil kalkulasi dapat sudah tersedia dari sinkronisasi/seed lama,
+        // sementara snapshot kebutuhan desa tujuan belum dibuat. Gunakan
+        // satuan standar komoditas sebagai fallback resmi agar pengajuan tidak
+        // hanya berhasil untuk komoditas yang sudah memiliki snapshot lokal.
+        if ($satuan->isEmpty()) {
+            $satuanStandar = DB::table('standar_kebutuhan_komoditas')
+                ->where('id_komoditas', $hasil->id_komoditas)
+                ->orderByDesc('berlaku_mulai')
+                ->value('satuan');
+
+            return $satuanStandar ? strtoupper(trim((string) $satuanStandar)) : null;
+        }
+
+        return null;
     }
 
     /** Siapkan rekomendasi Penjualan dan Pembelian saat permintaan yang disetujui dilempar. */
