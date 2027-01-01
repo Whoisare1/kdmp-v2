@@ -46,7 +46,7 @@ class DemoPeranService
                     'Order pembelian (PO) & kasir penjualan (POS)',
                     'Buku kas, piutang/hutang, dan laporan akuntansi',
                 ],
-                'grup_sidebar' => ['Survei & Pemetaan'],
+                'grup_sidebar' => ['Master Data', 'Survei & Pemetaan'],
                 'alur_kerja' => [
                     [
                         'langkah' => 1,

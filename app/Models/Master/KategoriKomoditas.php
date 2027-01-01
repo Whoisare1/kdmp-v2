@@ -15,7 +15,6 @@ class KategoriKomoditas extends Model
     protected $fillable = [
         'kode',
         'nama',
-        'deskripsi',
         'is_active',
     ];
 

@@ -29,6 +29,10 @@
     --color-paper-100: #f5f4ee;
     --color-paper-200: #ebe8de;
     --color-paper-300: #ddd9cb;
+    --color-paper-400: #a8a290;
+    --color-paper-500: #767060;
+    --color-paper-600: #575245;
+    --color-paper-700: #3f3b31;
 
     --color-merah-50: #fbebe8;
     --color-merah-100: #f4cec7;
@@ -50,6 +54,45 @@
 }
 
 [x-cloak] { display: none !important; }
+
+/* Mobile Touch & Responsive Scrollbar Optimizations */
+html, body {
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+    -webkit-text-size-adjust: 100%;
+}
+
+.overflow-x-auto, .overflow-y-auto {
+    -webkit-overflow-scrolling: touch;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(221, 217, 203, 0.25);
+    border-radius: 20px;
+}
+
+.table-responsive-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+    button:not([data-speech-mic]), [role="button"], a.btn-mobile, input[type="submit"], input[type="button"] {
+        min-height: 36px;
+    }
+}
+
+.speech-mic-btn {
+    min-height: 0 !important;
+}
 
 /*
  * ============================================================================

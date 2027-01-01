@@ -78,6 +78,7 @@ Route::middleware('guest')->group(function () {
 
 // ===== Modul Survei Lapangan KDMP =====
 require __DIR__ . '/survei.php';
+require __DIR__ . '/sistemsurvei.php';
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');

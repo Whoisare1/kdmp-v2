@@ -1,154 +1,191 @@
-<x-layouts.app :title="$title" eyebrow="Informasi Detail Petani">
+<x-layouts.app :title="$title" eyebrow="Data Produsen Desa">
+
+    @if(session('success'))
+        <div class="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800 shadow-xs">
+            {{ session('success') }}
+        </div>
+    @endif
 
     <div class="mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-            <div class="flex items-center gap-2">
-                <a href="{{ route('pendataan.petani.index') }}" class="text-xs text-paper-500 hover:text-ink-900">&larr; Kembali ke Daftar Petani Komoditas</a>
-            </div>
-            <h2 class="text-xl sm:text-2xl font-display font-semibold text-ink-900 mt-1">{{ $petani->nama_lengkap }}</h2>
-            <p class="text-xs text-paper-500">Petani / Produsen Komoditas Desa {{ $petani->desa ?: $petani->wilayah?->nama }}</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <a href="{{ route('pendataan.petani.edit', $petani) }}" class="flex-1 sm:flex-initial inline-flex justify-center items-center px-3 py-1.5 rounded-lg border border-paper-300 text-xs font-medium hover:bg-paper-50 text-center">
-                Edit Profil & Komoditas
+            <a href="{{ route('pendataan.petani.index') }}" class="text-xs text-paper-500 hover:text-ink-900 font-medium">
+                &larr; Kembali ke Data Produsen
             </a>
-            <a href="{{ route('pendataan.potensi.create', ['petani_id' => $petani->id, 'redirect_to' => route('pendataan.petani.show', $petani)]) }}" class="flex-1 sm:flex-initial inline-flex justify-center items-center px-3 py-1.5 rounded-lg bg-padi-500 text-ink-950 text-xs font-semibold hover:bg-padi-600 shadow-sm text-center">
+            <div class="flex flex-wrap items-center gap-2 mt-1">
+                <h2 class="text-lg sm:text-xl font-sans font-bold text-ink-900">{{ $petani->nama_lengkap }}</h2>
+            </div>
+            <p class="text-xs text-paper-500 mt-0.5">
+                Biodata petani / pelaku usaha dan daftar komoditas yang dihasilkan.
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('pendataan.petani.edit', $petani) }}"
+               class="inline-flex justify-center items-center px-3.5 py-2 rounded-lg border border-paper-300 bg-white text-xs font-medium text-ink-800 hover:bg-paper-50 transition shadow-2xs">
+                Ubah Biodata Produsen
+            </a>
+            <a href="{{ route('pendataan.potensi.create', ['petani_id' => $petani->id, 'redirect_to' => route('pendataan.petani.show', $petani)]) }}"
+               class="inline-flex justify-center items-center gap-1.5 px-4 py-2 rounded-lg bg-ink-900 text-white text-xs font-medium hover:bg-ink-800 transition shadow-xs">
                 + Tambah Komoditas
             </a>
         </div>
     </div>
 
-    {{-- Profil Petani --}}
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-        <div class="p-4 sm:p-5 rounded-xl bg-white border border-paper-200 shadow-sm md:col-span-1">
-            <h3 class="text-xs font-mono uppercase tracking-wider text-paper-400 font-semibold mb-3">Biodata Petani</h3>
-            <div class="space-y-3 text-sm">
-                <div>
-                    <span class="text-xs text-paper-400 block">Nama Lengkap</span>
-                    <strong class="text-ink-900">{{ $petani->nama_lengkap }}</strong>
-                </div>
-                <div>
-                    <span class="text-xs text-paper-400 block">Nomor HP / WhatsApp</span>
-                    <span class="font-mono text-ink-800">{{ $petani->nomor_hp ?: '-' }}</span>
-                </div>
-                <div>
-                    <span class="text-xs text-paper-400 block">Alamat</span>
-                    <p class="text-ink-800">{{ $petani->alamat ?: '-' }}</p>
-                    <p class="text-xs text-paper-500">RT {{ $petani->rt ?: '00' }} / RW {{ $petani->rw ?: '00' }}</p>
-                </div>
-                <div class="pt-2 border-t border-paper-100">
-                    <span class="text-xs text-paper-400 block">Wilayah Administrasi</span>
-                    <p class="text-ink-900 font-medium">Desa {{ $petani->desa ?: $petani->wilayah?->nama }}</p>
-                    <p class="text-xs text-paper-500">Kec. {{ $petani->kecamatan ?: $petani->wilayah?->parent?->nama }}, Kab. {{ $petani->kabupaten ?: 'Pati' }}</p>
-                </div>
+    {{-- Kartu Biodata & Alamat Produsen --}}
+    <div class="mb-6 bg-white rounded-xl border border-paper-200 shadow-xs p-4 sm:p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-paper-500 mb-3">
+            Biodata &amp; Alamat Produsen
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-xs">
+            <div class="p-3 rounded-lg bg-paper-50 border border-paper-200">
+                <span class="block text-[10px] font-mono uppercase tracking-wider text-paper-500">Nama Lengkap</span>
+                <p class="font-semibold text-ink-900 text-sm mt-0.5">{{ $petani->nama_lengkap }}</p>
             </div>
-        </div>
-
-        {{-- Daftar Seluruh Komoditas yang Diproduksinya --}}
-        <div class="md:col-span-2 bg-white rounded-xl border border-paper-200 shadow-sm overflow-hidden flex flex-col">
-            <div class="px-5 py-4 border-b border-paper-200 bg-paper-50/50 flex items-center justify-between">
-                <h3 class="text-sm font-display font-semibold text-ink-900 uppercase tracking-wide flex items-center gap-2">
-                    Seluruh Komoditas yang Diproduksi Petani Ini
-                </h3>
-                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sawah-100 text-sawah-800">
-                    {{ $komoditasList->count() }} Komoditas
-                </span>
-            </div>
-
-            <div class="flex-1 overflow-x-auto">
-                <table class="w-full min-w-[650px] text-left text-sm">
-                    <thead class="border-b border-paper-200 bg-paper-50 font-mono text-[11px] uppercase tracking-wide text-ink-600">
-                        <tr>
-                            <th class="px-4 py-3">Komoditas (Item)</th>
-                            <th class="px-4 py-3">Master & Kategori</th>
-                            <th class="px-4 py-3 text-right">Estimasi Panen</th>
-                            <th class="px-4 py-3 text-right">Harga Satuan</th>
-                            <th class="px-4 py-3 text-right">Total Nilai Panen</th>
-                            <th class="px-4 py-3 text-center">Siklus Panen</th>
-                            <th class="px-4 py-3 text-right">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-paper-100">
-                        @php
-                            $totalEstimasiSeluruh = 0;
-                        @endphp
-                        @forelse($komoditasList as $item)
-                            @php
-                                $hargaSat = (float) ($item->pivot->harga_satuan ?? 0);
-                                $totalNilai = (float) ($item->pivot->total_nilai ?? 0);
-                                if ($totalNilai <= 0 && $hargaSat > 0) {
-                                    $totalNilai = (float) $item->pivot->estimasi_volume_panen * $hargaSat;
-                                }
-                                $totalEstimasiSeluruh += $totalNilai;
-                            @endphp
-                            <tr class="hover:bg-paper-50/60">
-                                <td class="px-4 py-3 font-semibold text-ink-900">
-                                    <a href="{{ route('master.item-komoditas.show', $item) }}" class="text-blue-700 hover:underline">
-                                        {{ $item->nama }}
-                                    </a>
-                                </td>
-                                <td class="px-4 py-3 text-xs text-paper-700">
-                                    <strong>{{ $item->masterKomoditas?->nama }}</strong>
-                                    <span class="block text-[10px] text-paper-400">{{ $item->masterKomoditas?->kategori?->nama }}</span>
-                                </td>
-                                <td class="px-4 py-3 text-right text-xs font-semibold text-sawah-900 font-mono">
-                                    {{ number_format($item->pivot->estimasi_volume_panen) }} {{ $item->pivot->satuan }}
-                                </td>
-                                <td class="px-4 py-3 text-right text-xs font-mono font-medium text-ink-900">
-                                    @if($hargaSat > 0)
-                                        Rp {{ number_format($hargaSat) }} <span class="text-[10px] text-paper-500">/{{ $item->pivot->satuan }}</span>
-                                    @else
-                                        <span class="text-paper-400 italic">-</span>
-                                    @endif
-                                </td>
-                                <td class="px-4 py-3 text-right text-xs font-mono font-bold text-emerald-800">
-                                    @if($totalNilai > 0)
-                                        Rp {{ number_format($totalNilai) }}
-                                    @else
-                                        <span class="text-paper-400 italic">-</span>
-                                    @endif
-                                </td>
-                                <td class="px-4 py-3 text-center text-xs text-paper-600 font-medium">
-                                    {{ $item->pivot->periode_panen ?: '-' }}
-                                </td>
-                                <td class="px-4 py-3 text-right text-xs">
-                                    <div class="flex items-center justify-end gap-2">
-                                        <a href="{{ route('pendataan.potensi.edit', ['potensi' => $item->pivot->id, 'redirect_to' => route('pendataan.petani.show', $petani)]) }}" class="text-blue-600 hover:underline font-medium">
-                                            Edit
-                                        </a>
-                                        <form action="{{ route('pendataan.potensi.destroy', $item->pivot->id) }}" method="POST" onsubmit="return confirm('Hapus komoditas {{ $item->nama }} dari petani ini?');" class="inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button class="text-red-600 hover:underline">Hapus</button>
-                                        </form>
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="7" class="px-4 py-8 text-center text-sm text-paper-400">
-                                    Petani ini belum memiliki data komoditas yang diproduksi.
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                    @if($komoditasList->isNotEmpty())
-                        <tfoot class="border-t-2 border-paper-200 bg-paper-50 font-mono text-xs">
-                            <tr>
-                                <td colspan="4" class="px-4 py-3 font-bold text-right text-ink-900">
-                                    Total Nilai Panen Petani Ini:
-                                </td>
-                                <td class="px-4 py-3 font-bold text-right text-emerald-900 text-sm">
-                                    Rp {{ number_format($totalEstimasiSeluruh) }}
-                                </td>
-                                <td colspan="2" class="px-4 py-3"></td>
-                            </tr>
-                        </tfoot>
+            <div class="p-3 rounded-lg bg-paper-50 border border-paper-200">
+                <span class="block text-[10px] font-mono uppercase tracking-wider text-paper-500">Nomor Telepon / HP</span>
+                <p class="font-mono font-semibold text-ink-900 text-sm mt-0.5">
+                    @if($petani->nomor_hp)
+                        <a href="tel:{{ $petani->nomor_hp }}" class="hover:text-emerald-700 hover:underline">{{ $petani->nomor_hp }}</a>
+                    @else
+                        <span class="text-paper-400 font-normal">-</span>
                     @endif
-                </table>
+                </p>
+            </div>
+            <div class="p-3 rounded-lg bg-paper-50 border border-paper-200">
+                <span class="block text-[10px] font-mono uppercase tracking-wider text-paper-500">Alamat &amp; RT / RW</span>
+                <p class="font-medium text-ink-900 mt-0.5">
+                    {{ $petani->alamat ?: '-' }}
+                </p>
+                <p class="text-[11px] font-mono text-paper-600 mt-0.5">
+                    @if($petani->rt || $petani->rw)
+                        RT {{ $petani->rt ?: '-' }} / RW {{ $petani->rw ?: '-' }}
+                    @else
+                        RT/RW belum diisi
+                    @endif
+                </p>
+            </div>
+            <div class="p-3 rounded-lg bg-paper-50 border border-paper-200">
+                <span class="block text-[10px] font-mono uppercase tracking-wider text-paper-500">Wilayah Desa</span>
+                <p class="font-semibold text-ink-900 mt-0.5">{{ $petani->desa ?: ($petani->wilayah?->nama ?? '-') }}</p>
+                <p class="text-[11px] text-paper-500 mt-0.5">
+                    Kec. {{ $petani->kecamatan ?: ($petani->wilayah?->parent?->nama ?? 'Juwana') }}, Kab. {{ $petani->kabupaten ?: ($petani->wilayah?->parent?->parent?->nama ?? 'Pati') }}
+                </p>
             </div>
         </div>
     </div>
 
-</x-layouts.app>
+    <div class="bg-white rounded-xl border border-paper-200 shadow-xs overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-paper-200 bg-paper-50/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div class="flex items-center gap-2">
+                <h3 class="text-sm font-sans font-semibold text-ink-900">
+                    Daftar Komoditas yang Dihasilkan
+                </h3>
+                <span class="text-xs font-mono font-medium px-2.5 py-0.5 rounded bg-paper-100 text-ink-800 border border-paper-200">
+                    {{ $komoditasList->count() }} Komoditas
+                </span>
+            </div>
 
+            <form method="GET" action="{{ route('pendataan.petani.show', $petani) }}" class="flex items-center gap-2">
+                <select name="periode_survei" onchange="this.form.submit()"
+                        class="h-8 rounded-lg border border-paper-300 bg-white px-2.5 text-xs font-medium text-ink-900 focus:border-ink-800 focus:outline-none">
+                    <option value="">Semua Periode Survei</option>
+                    @foreach($periodeSurveiOptions ?? [] as $pKey => $pLabel)
+                        <option value="{{ $pKey }}" @selected(($periodeSurvei ?? '') === $pKey)>{{ $pLabel }}</option>
+                    @endforeach
+                </select>
+            </form>
+        </div>
+
+        <div class="table-responsive-wrapper">
+            <table class="w-full min-w-[820px] text-left text-sm">
+                <thead class="border-b border-paper-100 bg-paper-50/40 text-[10px] uppercase tracking-wider text-paper-500 font-medium">
+                    <tr>
+                        <th class="px-4 sm:px-5 py-2.5">Komoditas</th>
+                        <th class="px-3 sm:px-4 py-2.5">Kategori</th>
+                        <th class="px-3 sm:px-4 py-2.5 text-right whitespace-nowrap">Jumlah Produksi</th>
+                        <th class="px-3 sm:px-4 py-2.5 text-right whitespace-nowrap">Harga Satuan</th>
+                        <th class="px-3 sm:px-4 py-2.5 text-right whitespace-nowrap">Harga Total</th>
+                        <th class="px-3 sm:px-4 py-2.5 whitespace-nowrap">Periode Produksi</th>
+                        <th class="px-3 sm:px-4 py-2.5 whitespace-nowrap">Periode Survei</th>
+                        <th class="px-4 sm:px-5 py-2.5 text-right whitespace-nowrap">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-paper-100">
+                    @forelse($komoditasList as $item)
+                        @php
+                            $hargaSat = (float) ($item->pivot->harga_satuan ?? 0);
+                            $hargaTot = (float) ($item->pivot->total_nilai ?? 0);
+                            if ($hargaTot <= 0 && $hargaSat > 0) {
+                                $hargaTot = (float) $item->pivot->estimasi_volume_panen * $hargaSat;
+                            }
+                        @endphp
+                        <tr class="hover:bg-paper-50/60 text-xs">
+                            <td class="px-4 sm:px-5 py-3 font-semibold text-ink-900">
+                                <a href="{{ route('pendataan.komoditas.show', $item) }}" class="hover:underline">
+                                    {{ $item->nama }}
+                                </a>
+                            </td>
+                            <td class="px-3 sm:px-4 py-3 text-paper-600">
+                                {{ $item->masterKomoditas?->kategori?->nama ?? '-' }}
+                            </td>
+                            <td class="px-3 sm:px-4 py-3 text-right font-mono font-semibold text-emerald-800 whitespace-nowrap">
+                                {{ \App\Support\KomoditasHelper::formatVolume((float) $item->pivot->estimasi_volume_panen, $item->pivot->satuan) }}
+                            </td>
+                            <td class="px-3 sm:px-4 py-3 text-right font-mono text-paper-700 whitespace-nowrap">
+                                @if($hargaSat > 0)
+                                    Rp {{ number_format($hargaSat, 0, ',', '.') }}/{{ $item->pivot->satuan }}
+                                @else
+                                    <span class="text-paper-400">-</span>
+                                @endif
+                            </td>
+                            <td class="px-3 sm:px-4 py-3 text-right font-mono font-semibold text-ink-900 whitespace-nowrap">
+                                @if($hargaTot > 0)
+                                    Rp {{ number_format($hargaTot, 0, ',', '.') }}
+                                @else
+                                    <span class="text-paper-400 font-normal">-</span>
+                                @endif
+                            </td>
+                            <td class="px-3 sm:px-4 py-3 text-paper-700 whitespace-nowrap">
+                                {{ $item->pivot->periode_panen ?: '-' }}
+                            </td>
+                            <td class="px-3 sm:px-4 py-3 text-xs text-paper-600 whitespace-nowrap">
+                                {{ \App\Support\KomoditasHelper::formatPeriodeSurvei($item->pivot->tanggal_pendataan) }}
+                            </td>
+                            <td class="px-4 sm:px-5 py-3 text-right whitespace-nowrap">
+                                <div class="flex items-center justify-end gap-2.5">
+                                    <a href="{{ route('pendataan.potensi.edit', ['potensi' => $item->pivot->id, 'redirect_to' => route('pendataan.petani.show', $petani)]) }}"
+                                       class="text-ink-800 hover:underline font-medium">
+                                        Ubah
+                                    </a>
+                                    <form action="{{ route('pendataan.potensi.destroy', $item->pivot->id) }}" method="POST"
+                                          data-confirm="Hapus komoditas {{ $item->nama }} dari produsen ini?"
+                                          data-confirm-title="Hapus Komoditas Produsen"
+                                          class="inline">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="text-paper-400 hover:text-red-600 hover:underline cursor-pointer">
+                                            Hapus
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="8" class="px-5 py-10 text-center text-xs text-paper-500">
+                                Produsen ini belum memiliki catatan produksi komoditas.
+                                <div class="mt-3">
+                                    <a href="{{ route('pendataan.potensi.create', ['petani_id' => $petani->id, 'redirect_to' => route('pendataan.petani.show', $petani)]) }}"
+                                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-ink-900 text-white text-xs font-medium hover:bg-ink-800 transition">
+                                        + Input Komoditas Sekarang
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</x-layouts.app>
