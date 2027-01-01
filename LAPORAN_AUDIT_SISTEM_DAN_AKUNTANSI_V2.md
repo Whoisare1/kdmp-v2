@@ -170,6 +170,14 @@ Saat ini ada **2 jalur paralel yang saling bertabrakan**:
 - **Jalur A (`feature/perencanaan`):** `PermintaanPengadaanController` → `RekomendasiPengadaanDesaController` (`rekomendasi_pengadaan_desa`) → `DraftPembelianDariRekomendasiService`.
 - **Jalur B (`feature/gudang-konsinyasi`):** `PencocokanSurplusDefisitController` + `PermintaanAntarEntitasController` (`permintaan_antar_entitas_gudang` → `rekomendasi_surplus_defisit` + `stok.qty_reserved`) → `GudangPurchaseRecommendationProvider` → `PembelianController`.
 
+#### Status tindak lanjut pada branch kerja (2 Desember 2026)
+- Jalur A sudah ditutup dari rute dan antarmuka aktif. Pengajuan pencocokan pada halaman Perencanaan kini membuat permintaan melalui alur bilateral Gudang; catatan historis `rekomendasi_pengadaan_desa` tidak dihapus.
+- Persetujuan kedua entitas, reservasi, dan tombol lempar tetap dilakukan melalui alur Gudang. Pengajuan tidak membuat PR atau transaksi Pembelian otomatis; operator tetap memilih rekomendasi di modul transaksi terkait.
+- PR dari Perencanaan memiliki tahap `draft` → `diajukan` → ditinjau Gudang (`disetujui`/`ditolak`). Gudang menerima notifikasi, melihat stok tersedia pada gudang tujuan, dan hanya PR yang disetujui masuk antrean Pembelian; pembuatan transaksi tetap manual.
+- Scheduler pelepasan reservasi kedaluwarsa sudah didaftarkan kembali. Tes terarah untuk pengajuan dari Perencanaan memastikan tabel Pembelian dan PR tidak bertambah saat permintaan dibuat.
+- Stok yang menyentuh batas minimum kini mengirim notifikasi ke Manajer/Perencanaan dengan jumlah tersedia dan saran menuju stok maksimum; notifikasi hanya memberi tahu kebutuhan, tidak membuat permintaan atau transaksi Pembelian otomatis.
+- Temuan lain pada audit ini belum otomatis dianggap selesai: persetujuan hasil kalkulasi dan konsumsi rekomendasi Penjualan masih perlu ditindaklanjuti.
+
 #### ✅ [TERINTEGRASI BAIK]
 - Alur bilateral Jalur B (`PermintaanAntarEntitasController` → `GudangPurchaseRecommendationProvider` → `PembelianController`) mematuhi `AGENTS.md §4 & §7`: Gudang tidak otomatis membuat transaksi beli/jual dan tidak memanggil `JurnalService` langsung.
 

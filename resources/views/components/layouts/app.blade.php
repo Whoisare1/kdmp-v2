@@ -21,20 +21,20 @@
 
         <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
             {{-- Top Navbar --}}
-            <header class="sticky top-0 z-40 flex items-center justify-between border-b border-paper-200 bg-white px-6 py-3 shadow-sm print:hidden">
-                <div class="flex items-center gap-4">
-                    <button @click="sidebarOpen = !sidebarOpen" class="text-paper-500 hover:text-ink-900 focus:outline-none">
+            <header class="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-paper-200 bg-white px-4 py-3 sm:px-6 shadow-sm print:hidden">
+                <div class="flex min-w-0 items-center gap-3">
+                    <button @click="sidebarOpen = !sidebarOpen" class="shrink-0 text-paper-500 hover:text-ink-900 focus:outline-none">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
                     </button>
-                    <div class="hidden sm:block">
-                        <h1 class="font-display text-lg font-semibold text-ink-900 leading-tight">{{ $title ?? 'KDMP' }}</h1>
+                    <div class="hidden sm:block min-w-0 max-w-[220px] lg:max-w-xs xl:max-w-none">
+                        <h1 class="font-display text-lg font-semibold text-ink-900 leading-tight truncate">{{ $title ?? 'KDMP' }}</h1>
                         @if(isset($eyebrow))
-                        <p class="font-mono text-[10px] uppercase tracking-widest text-paper-500 mt-0.5">{{ $eyebrow }}</p>
+                        <p class="font-mono text-[10px] uppercase tracking-widest text-paper-500 mt-0.5 truncate">{{ $eyebrow }}</p>
                         @endif
                     </div>
                 </div>
 
-                <div class="flex items-center gap-3 sm:gap-4">
+                <div class="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0 ml-auto">
                     @auth
                         @php
                             $navUser = auth()->user();
@@ -45,17 +45,17 @@
 
                         {{-- Quick Switcher Peran Demo (hanya tampil bila APP_DEMO_MODE aktif) --}}
                         @if(\App\Services\DemoPeranService::isDemoModeEnabled())
-                            <form action="{{ route('demo.switch-peran') }}" method="POST" class="hidden lg:flex items-center gap-1.5 bg-paper-50 border border-paper-200 rounded-lg px-2.5 py-1 shadow-sm">
+                            <form action="{{ route('demo.switch-peran') }}" method="POST" class="hidden lg:flex items-center gap-1.5 bg-paper-50 border border-paper-200 rounded-lg px-2 py-1 shadow-sm max-w-[240px]">
                                 @csrf
                                 <input type="hidden" name="mode" value="login">
                                 @if($navEntitasId)
                                     <input type="hidden" name="id_entitas" value="{{ $navEntitasId }}">
                                 @endif
-                                <span class="text-[10px] font-mono uppercase tracking-wider text-paper-500">Demo Peran:</span>
+                                <span class="hidden xl:inline shrink-0 text-[10px] font-mono uppercase tracking-wider text-paper-500">Demo Peran:</span>
                                 <select
                                     name="peran"
                                     onchange="this.form.submit()"
-                                    class="text-xs font-semibold text-ink-900 bg-transparent border-0 py-0.5 pl-1 pr-6 focus:ring-0 cursor-pointer"
+                                    class="max-w-[165px] truncate text-xs font-semibold text-ink-900 bg-transparent border-0 py-0.5 pl-1 pr-6 focus:ring-0 cursor-pointer"
                                     title="Pindah peran demo sekaligus login otomatis"
                                 >
                                     @foreach($navKatalogPeran as $kode => $info)
@@ -68,9 +68,9 @@
                         @endif
 
                         @if($navUser->id_entitas === null)
-                            <form action="{{ route('admin.set_entitas') }}" method="POST" class="hidden md:flex items-center gap-2">
+                            <form action="{{ route('admin.set_entitas') }}" method="POST" class="hidden md:flex items-center gap-2 max-w-[200px]">
                                 @csrf
-                                <select name="id_entitas" onchange="this.form.submit()" class="text-xs border-paper-300 bg-white text-ink-950 font-medium rounded-lg py-1.5 pl-3 pr-8 focus:ring-padi-500 focus:border-padi-500 shadow-sm" style="color: #0f172a !important; background-color: #ffffff !important;">
+                                <select name="id_entitas" onchange="this.form.submit()" class="w-full max-w-[190px] truncate text-xs border-paper-300 bg-white text-ink-950 font-medium rounded-lg py-1.5 pl-3 pr-8 focus:ring-padi-500 focus:border-padi-500 shadow-sm" style="color: #0f172a !important; background-color: #ffffff !important;">
                                     <option value="" style="color: #0f172a !important; background-color: #ffffff !important;">Semua Entitas (Global)</option>
                                     @foreach(\App\Models\Tenant\Entitas::where('status', 'APPROVED')->get() as $ent)
                                         <option value="{{ $ent->id_entitas }}" {{ session('entitas_aktif_pilihan') == $ent->id_entitas ? 'selected' : '' }} style="color: #0f172a !important; background-color: #ffffff !important;">
@@ -80,16 +80,16 @@
                                 </select>
                             </form>
                         @endif
-                        <a href="{{ route('notifications.index') }}" class="relative rounded-lg border border-paper-300 px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-paper-100" aria-label="Notifikasi">
+                        <a href="{{ route('notifications.index') }}" class="relative shrink-0 whitespace-nowrap rounded-lg border border-paper-300 px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-paper-100" aria-label="Notifikasi">
                             Notifikasi
                             @php($jumlahNotifikasiBelumDibaca = $navUser->unreadNotifications()->count())
                             @if ($jumlahNotifikasiBelumDibaca > 0)
                                 <span class="ml-1 rounded-full bg-merah-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">{{ $jumlahNotifikasiBelumDibaca }}</span>
                             @endif
                         </a>
-                        <div class="text-right leading-tight hidden sm:block">
-                            <p class="text-sm font-semibold text-ink-900">{{ $navUser->nama }}</p>
-                            <p class="text-[11px] text-paper-500 uppercase font-medium mt-0.5">
+                        <div class="text-right leading-tight hidden sm:block max-w-[150px]">
+                            <p class="text-sm font-semibold text-ink-900 truncate">{{ $navUser->nama }}</p>
+                            <p class="text-[11px] text-paper-500 uppercase font-medium mt-0.5 truncate">
                                 @if($navUser->id_entitas === null)
                                     Super Admin {{ session('entitas_aktif_pilihan') ? '(Mode Entitas)' : '(Global)' }}
                                 @else
@@ -97,9 +97,9 @@
                                 @endif
                             </p>
                         </div>
-                        <form method="POST" action="{{ route('logout') }}">
+                        <form method="POST" action="{{ route('logout') }}" class="shrink-0">
                             @csrf
-                            <button class="rounded-lg border border-paper-300 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 hover:border-merah-500 hover:text-merah-600 hover:bg-merah-50 transition-colors shadow-sm">
+                            <button class="whitespace-nowrap rounded-lg border border-paper-300 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 hover:border-merah-500 hover:text-merah-600 hover:bg-merah-50 transition-colors shadow-sm">
                                 Keluar
                             </button>
                         </form>

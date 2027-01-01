@@ -481,6 +481,9 @@ class PembelianService
 
             $pembelian->update(['status' => 'dibatalkan']);
 
+            app(\App\Services\Gudang\RekomendasiSurplusDefisitService::class)
+                ->pulihkanDariPembelianDibatalkan($pembelian);
+
             if ($pembelian->id_jurnal) {
                 app(JurnalService::class)->balik(
                     (int) $pembelian->id_jurnal,

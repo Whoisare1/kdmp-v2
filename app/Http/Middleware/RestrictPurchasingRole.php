@@ -37,6 +37,7 @@ class RestrictPurchasingRole
             'landing',
             'demo.*',
             'publik.*',
+            'notifications.*',
         )) {
             return $next($request);
         }
@@ -49,7 +50,46 @@ class RestrictPurchasingRole
             return redirect()->route($this->homeRoute($isPurchasingUser, $isSalesUser));
         }
 
-        $allowedRoutes = [];
+        $allowedRoutes = self::allowedRoutePatternsFor($user);
+
+        if ($request->routeIs(...$allowedRoutes)) {
+            return $next($request);
+        }
+
+        abort(403, 'Akun ini hanya dapat mengakses modul yang sesuai dengan perannya.');
+    }
+
+    /**
+     * Pola nama route yang diizinkan untuk peran pembelian/kasir/penjualan.
+     * Mengembalikan null bila pengguna tidak dibatasi oleh middleware ini.
+     *
+     * @return list<string>|null
+     */
+    public static function allowedRoutePatternsFor(\App\Models\Pengguna $user): ?array
+    {
+        if ($user->isSuperAdmin() || $user->hasPeran('manajer')) {
+            return null;
+        }
+
+        $isPurchasingUser = $user->hasPeran('pembelian');
+        $isSalesUser = $user->hasPeran('kasir') || $user->hasPeran('penjualan');
+
+        if (! $isPurchasingUser && ! $isSalesUser) {
+            return null;
+        }
+
+        $allowedRoutes = [
+            'logout',
+            'login',
+            'login.store',
+            'register',
+            'register.store',
+            'landing',
+            'demo.*',
+            'publik.*',
+            'notifications.*',
+        ];
+
         if ($isPurchasingUser) {
             $allowedRoutes[] = 'pembelian.*';
         }
@@ -58,6 +98,7 @@ class RestrictPurchasingRole
         }
         if ($user->hasPeran('admin_gudang')) {
             $allowedRoutes[] = 'gudang.*';
+            $allowedRoutes[] = 'konsinyasi.*';
         }
         if ($user->hasPeran('surveyor')) {
             $allowedRoutes[] = 'survei.*';
@@ -68,11 +109,7 @@ class RestrictPurchasingRole
             $allowedRoutes[] = 'keuangan.*';
         }
 
-        if ($request->routeIs(...$allowedRoutes)) {
-            return $next($request);
-        }
-
-        abort(403, 'Akun ini hanya dapat mengakses modul yang sesuai dengan perannya.');
+        return $allowedRoutes;
     }
 
     private function homeRoute(bool $isPurchasingUser, bool $isSalesUser): string

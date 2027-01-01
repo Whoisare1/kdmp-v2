@@ -49,7 +49,8 @@ final readonly class PurchaseRecommendation
     public function preferredSupplier(): ?PurchaseSupplierCandidate
     {
         return $this->supplierCandidates->first(fn (PurchaseSupplierCandidate $candidate) =>
-            $candidate->availableQuantity === null
-            || $candidate->availableQuantity + 0.00005 >= $this->quantity);
+            $candidate->availableQuantity !== null
+            && $candidate->availableQuantity + 0.00005 >= $this->quantity
+            && $candidate->standardSellingPrice !== null);
     }
 }

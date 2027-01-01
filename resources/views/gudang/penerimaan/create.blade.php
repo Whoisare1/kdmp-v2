@@ -32,9 +32,6 @@
 
         <form method="POST" action="{{ route('gudang.penerimaan.store') }}" class="space-y-5" id="formPenerimaan">
             @csrf
-            @if ($pembelianTerpilih)
-                <input type="hidden" name="id_pembelian" value="{{ $pembelianTerpilih->id_pembelian }}">
-            @endif
 
             <!-- Header Section -->
             @php

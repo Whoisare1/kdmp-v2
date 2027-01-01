@@ -83,6 +83,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/notifikasi', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications.index');
+    Route::patch('/notifikasi/dibaca-semua', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead'])
+        ->name('notifications.read-all');
     Route::patch('/notifikasi/{id}/dibaca', [\App\Http\Controllers\NotificationController::class, 'markAsRead'])
         ->name('notifications.read');
 
@@ -159,9 +161,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [GudangDashboardController::class, 'index'])->name('index');
         Route::get('pencocokan-surplus-defisit', [PencocokanSurplusDefisitController::class, 'index'])
             ->name('pencocokan-surplus-defisit.index');
-        Route::get('permintaan-pengadaan', [GudangPermintaanPengadaanController::class, 'index'])
+        Route::get('permintaan-pengadaan', fn () => redirect()->route('gudang.pencocokan-surplus-defisit.index'))
             ->name('permintaan-pengadaan.index');
-        Route::get('permintaan-pengadaan/{id}', [GudangPermintaanPengadaanController::class, 'show'])
+        Route::get('permintaan-pengadaan/{id}', fn () => redirect()->route('gudang.pencocokan-surplus-defisit.index')->withFragment('permintaan-pengadaan'))
             ->whereNumber('id')->name('permintaan-pengadaan.show');
         Route::patch('permintaan-pengadaan/{id}/status', [GudangPermintaanPengadaanController::class, 'updateStatus'])
             ->whereNumber('id')->name('permintaan-pengadaan.update-status');
@@ -172,13 +174,13 @@ Route::middleware('auth')->group(function () {
         Route::get('batch', [BatchController::class, 'index'])->name('batch.index');
         Route::patch('batch/{idBatch}/klasifikasikan-stok-awal', [BatchController::class, 'klasifikasikanStokAwal'])
             ->name('batch.klasifikasikan-stok-awal');
-        Route::resource('penerimaan', PenerimaanBarangController::class);
+        Route::resource('penerimaan', PenerimaanBarangController::class)->only(['index', 'create', 'store', 'show']);
         Route::patch('opname/{id}/approve', [OpnameController::class, 'approve'])->name('opname.approve');
-        Route::resource('opname', OpnameController::class);
-        Route::resource('kerusakan', KerusakanBarangController::class);
+        Route::resource('opname', OpnameController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+        Route::resource('kerusakan', KerusakanBarangController::class)->only(['index', 'create', 'store', 'show']);
         Route::get('kartu-stok/export-csv', [KartuStokController::class, 'exportCsv'])->name('kartu-stok.export');
         Route::resource('kartu-stok', KartuStokController::class)->only(['index', 'show']);
-        Route::resource('stok', StokController::class)->only(['index', 'show']);
+        Route::resource('stok', StokController::class)->only(['index']);
     });
 
     // ===== M5 Ã¢â‚¬â€ Pembelian =====
@@ -220,14 +222,14 @@ Route::middleware('auth')->group(function () {
     });
 
     // ===== M7 â€” Konsinyasi Antar Desa =====
-    Route::prefix('konsinyasi')->name('konsinyasi.')->group(function () {
+    Route::prefix('konsinyasi')->name('konsinyasi.')->middleware('peran:admin_gudang')->group(function () {
         Route::get('pengiriman/{id}/posting', [PengirimanKonsinyasiController::class, 'postingPage'])
             ->name('pengiriman.posting-page');
         Route::post('pengiriman/{id}/posting', [PengirimanKonsinyasiController::class, 'posting'])
             ->name('pengiriman.posting');
         Route::patch('pengiriman/{id}/terima', [PengirimanKonsinyasiController::class, 'terima'])
             ->name('pengiriman.terima');
-        Route::resource('pengiriman', PengirimanKonsinyasiController::class);
+        Route::resource('pengiriman', PengirimanKonsinyasiController::class)->except(['destroy']);
         Route::resource('stok', StokKonsinyasiController::class)->only(['index', 'show']);
         Route::resource('retur', ReturKonsinyasiController::class)->only(['index', 'create', 'store']);
         Route::resource('susut', SusutKonsinyasiController::class)->only(['index', 'create', 'store']);

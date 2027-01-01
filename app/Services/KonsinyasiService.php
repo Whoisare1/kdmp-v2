@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\Konsinyasi\KartuKonsinyasi;
+use App\Models\Konsinyasi\StokKonsinyasi;
 use App\Services\Finance\JurnalService;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
@@ -263,5 +266,106 @@ class KonsinyasiService
 
             return true;
         }, 3);
+    }
+
+    /**
+     * Mencatat penjualan barang titipan dari stok konsinyasi (dipanggil oleh Penjualan/POS).
+     * Hanya memperbarui stok_konsinyasi dan kartu_konsinyasi — tidak menyentuh stok milik sendiri
+     * dan tidak memanggil JurnalService.
+     */
+    public function jual(
+        int $entitasPenerimaId,
+        int $idStokKonsinyasi,
+        string $qty,
+        string $refTipe,
+        int $refId,
+        ?string $hargaJualSatuan = null,
+        ?string $tanggal = null,
+    ): KartuKonsinyasi {
+        if (bccomp($qty, '0', 4) <= 0) {
+            throw new InvalidArgumentException('Qty penjualan konsinyasi harus lebih besar dari nol.');
+        }
+
+        $refTipe = trim($refTipe);
+        if ($refTipe === '' || strlen($refTipe) > 30) {
+            throw new InvalidArgumentException('ref_tipe harus diisi dan maksimal 30 karakter.');
+        }
+
+        if ($refId <= 0) {
+            throw new InvalidArgumentException('ref_id harus lebih besar dari nol.');
+        }
+
+        if ($hargaJualSatuan !== null && bccomp($hargaJualSatuan, '0', 2) < 0) {
+            throw new InvalidArgumentException('Harga jual satuan konsinyasi tidak boleh negatif.');
+        }
+
+        return DB::transaction(function () use (
+            $entitasPenerimaId,
+            $idStokKonsinyasi,
+            $qty,
+            $refTipe,
+            $refId,
+            $hargaJualSatuan,
+            $tanggal,
+        ): KartuKonsinyasi {
+            $stok = StokKonsinyasi::query()
+                ->with('kiriman')
+                ->whereKey($idStokKonsinyasi)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $stok) {
+                throw new RuntimeException("Stok konsinyasi {$idStokKonsinyasi} tidak ditemukan.");
+            }
+
+            if ((int) $stok->id_entitas_penerima !== $entitasPenerimaId) {
+                throw new RuntimeException('Stok konsinyasi bukan milik gudang penerima pada entitas aktif.');
+            }
+
+            if ($stok->kiriman?->status_posting !== 'T') {
+                throw new RuntimeException('Penjualan hanya dapat dicatat untuk barang titipan yang sudah diposting.');
+            }
+
+            if ($stok->status !== 'aktif') {
+                throw new RuntimeException("Stok konsinyasi berstatus '{$stok->status}' dan tidak dapat dijual.");
+            }
+
+            $sudahTercatat = KartuKonsinyasi::query()
+                ->where('ref_tipe', $refTipe)
+                ->where('ref_id', $refId)
+                ->where('id_stok_konsinyasi', $idStokKonsinyasi)
+                ->where('jenis_mutasi', 'JUAL')
+                ->exists();
+
+            if ($sudahTercatat) {
+                throw new RuntimeException('Mutasi penjualan konsinyasi untuk referensi ini sudah tercatat.');
+            }
+
+            if (bccomp((string) $stok->qty_sisa, $qty, 4) < 0) {
+                throw new RuntimeException("Stok konsinyasi tidak mencukupi. Tersedia {$stok->qty_sisa}, diminta {$qty}.");
+            }
+
+            $qtyTerjual = bcadd((string) $stok->qty_terjual, $qty, 4);
+            $qtySisa = bcsub((string) $stok->qty_sisa, $qty, 4);
+            $statusBaru = bccomp($qtySisa, '0', 4) === 0 ? 'habis' : 'aktif';
+
+            $stok->update([
+                'qty_terjual' => $qtyTerjual,
+                'qty_sisa' => $qtySisa,
+                'status' => $statusBaru,
+            ]);
+
+            return KartuKonsinyasi::query()->create([
+                'id_stok_konsinyasi' => $stok->id_stok_konsinyasi,
+                'tanggal' => $tanggal ?? now()->toDateString(),
+                'jenis_mutasi' => 'JUAL',
+                'ref_tipe' => $refTipe,
+                'ref_id' => $refId,
+                'qty' => $qty,
+                'harga_titip_satuan' => $stok->harga_titip_satuan,
+                'harga_jual_satuan' => $hargaJualSatuan ?? $stok->harga_jual_satuan,
+                'saldo_qty' => $qtySisa,
+            ]);
+        });
     }
 }

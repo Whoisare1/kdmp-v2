@@ -16,6 +16,11 @@ class PencocokanSurplusDefisitController extends Controller
     public function index(): View
     {
         $idWilayah = $this->wilayahAktifId();
+        $statusValid = ['terkirim', 'disetujui', 'ditolak', 'dilempar', 'kadaluarsa'];
+        $statusPermintaan = request()->query('status_permintaan');
+        if (! in_array($statusPermintaan, $statusValid, true)) {
+            $statusPermintaan = null;
+        }
 
         $user = auth()->user();
         $entitasId = (int) ($user?->id_entitas
@@ -23,20 +28,39 @@ class PencocokanSurplusDefisitController extends Controller
             ?? (app()->bound('entitas_aktif') ? app('entitas_aktif') : 0));
 
         if ($entitasId <= 0 && $idWilayah) {
-            $entitasId = (int) (DB::table('entitas')->where('id_wilayah', $idWilayah)->value('id_entitas') ?? 1);
+            $entitasId = (int) (DB::table('entitas')->where('id_wilayah', $idWilayah)->value('id_entitas') ?? 0);
         }
+        abort_if($entitasId <= 0, 403, 'Pilih entitas aktif untuk mengakses halaman ini.');
 
         $permintaanMasuk = PermintaanAntarEntitas::query()
             ->with(['pengaju.wilayah', 'penerima.wilayah'])
             ->where('id_entitas_penerima', $entitasId)
+            ->when($statusPermintaan, fn ($query) => $query->where('status', $statusPermintaan))
             ->latest()
             ->get();
 
         $permintaanKeluar = PermintaanAntarEntitas::query()
             ->with(['pengaju.wilayah', 'penerima.wilayah'])
             ->where('id_entitas_pengaju', $entitasId)
+            ->when($statusPermintaan, fn ($query) => $query->where('status', $statusPermintaan))
             ->latest()
             ->get();
+
+        $idAdminGudang = DB::table('peran')->where('kode', 'admin_gudang')->value('id_peran');
+        $entitasPenyetujuGudang = collect();
+        if ($idAdminGudang) {
+            $idPenyetuju = $permintaanMasuk->pluck('id_persetujuan_pengaju')
+                ->merge($permintaanMasuk->pluck('id_persetujuan_penerima'))
+                ->merge($permintaanKeluar->pluck('id_persetujuan_pengaju'))
+                ->merge($permintaanKeluar->pluck('id_persetujuan_penerima'))
+                ->filter()->unique()->values();
+
+            $entitasPenyetujuGudang = DB::table('pengguna_peran')
+                ->join('pengguna', 'pengguna.id', '=', 'pengguna_peran.id_pengguna')
+                ->where('pengguna_peran.id_peran', $idAdminGudang)
+                ->whereIn('pengguna.id', $idPenyetuju)
+                ->pluck('pengguna.id_entitas', 'pengguna.id');
+        }
 
         $jumlahMenungguRespons = $permintaanMasuk
             ->where('status', 'terkirim')
@@ -75,6 +99,9 @@ class PencocokanSurplusDefisitController extends Controller
             'permintaanPengadaan' => $permintaanPengadaan,
             'stokPermintaan' => $stokPermintaan,
             'entitasId' => $entitasId,
+            'statusPermintaan' => $statusPermintaan,
+            'isAdminGudang' => $user?->hasPeran('admin_gudang') ?? false,
+            'entitasPenyetujuGudang' => $entitasPenyetujuGudang,
         ]);
     }
 }

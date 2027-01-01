@@ -16,6 +16,12 @@ class PermintaanPengadaanController extends Controller
 
     public function updateStatus(Request $request, int|string $id): RedirectResponse
     {
+        abort_unless(
+            auth()->user()?->hasPeran('admin_gudang'),
+            403,
+            'Hanya Admin Gudang yang dapat meninjau permintaan pengadaan.',
+        );
+
         $validated = $request->validate([
             'status' => ['required', 'in:disetujui,ditolak'],
             'catatan' => ['nullable', 'string', 'max:2000'],

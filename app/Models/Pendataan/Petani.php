@@ -3,6 +3,7 @@
 namespace App\Models\Pendataan;
 
 use App\Models\Master\ItemKomoditas;
+use App\Models\Master\Pihak;
 use App\Models\Tenant\Wilayah;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ class Petani extends Model
 
     protected $fillable = [
         'id_wilayah',
+        'id_pihak',
         'nama_lengkap',
         'nomor_hp',
         'alamat',
@@ -31,6 +33,11 @@ class Petani extends Model
     public function wilayah(): BelongsTo
     {
         return $this->belongsTo(Wilayah::class, 'id_wilayah');
+    }
+
+    public function pihak(): BelongsTo
+    {
+        return $this->belongsTo(Pihak::class, 'id_pihak', 'id_pihak')->withoutGlobalScopes();
     }
 
     public function items(): BelongsToMany

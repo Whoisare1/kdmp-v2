@@ -190,6 +190,139 @@ class StokService
         });
     }
 
+    /**
+     * Mengeluarkan stok milik sendiri yang berasal dari reservasi (mis. rekomendasi Gudang).
+     * Mengurangi qty_on_hand dan qty_reserved dalam satu transaksi database.
+     */
+    public function keluarDariReservasi(
+        int $entitasId,
+        int $gudangId,
+        int $barangId,
+        string $qty,
+        string $refTipe,
+        int $refId,
+        ?string $qtyLepasReservasi = null,
+        ?int $createdBy = null,
+        ?string $tanggal = null,
+        ?int $idBatch = null,
+        bool $izinkanBatchKedaluwarsa = false,
+    ): KartuStok {
+        $this->pastikanPositif($qty, 'qty');
+        $qtyRelease = $qtyLepasReservasi ?? $qty;
+        $this->pastikanTidakNegatif($qtyRelease, 'qty_lepas_reservasi');
+
+        if (bccomp($qtyRelease, $qty, 4) > 0) {
+            throw new InvalidArgumentException('qty_lepas_reservasi tidak boleh melebihi qty keluar.');
+        }
+
+        return DB::transaction(function () use (
+            $entitasId,
+            $gudangId,
+            $barangId,
+            $qty,
+            $qtyRelease,
+            $refTipe,
+            $refId,
+            $createdBy,
+            $tanggal,
+            $idBatch,
+            $izinkanBatchKedaluwarsa,
+        ): KartuStok {
+            $gudangValid = DB::table('gudang')
+                ->where('id_gudang', $gudangId)
+                ->where('id_entitas', $entitasId)
+                ->exists();
+
+            if (! $gudangValid) {
+                throw new RuntimeException('Gudang tidak ditemukan atau bukan milik entitas aktif.');
+            }
+
+            $qtyTersediaSebelum = self::qtyTersediaEntitasBarang($entitasId, $barangId);
+            $stok = Stok::query()
+                ->where('id_gudang', $gudangId)
+                ->where('id_barang', $barangId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $stok) {
+                throw new RuntimeException('Stok barang tidak ditemukan di gudang ini.');
+            }
+
+            $qtyOnHand = (string) $stok->qty_on_hand;
+            $qtyReserved = (string) ($stok->qty_reserved ?? '0');
+
+            if (bccomp($qtyReserved, $qtyRelease, 4) < 0) {
+                throw new RuntimeException("Stok reservasi tidak mencukupi. Dipesan {$qtyReserved}, dilepas {$qtyRelease}.");
+            }
+
+            $qtyOnHandBaru = bcsub($qtyOnHand, $qty, 4);
+            $qtyReservedBaru = bcsub($qtyReserved, $qtyRelease, 4);
+
+            if (bccomp($qtyOnHandBaru, '0', 4) < 0) {
+                throw new RuntimeException("Stok fisik tidak mencukupi. Tersedia {$qtyOnHand}, diminta {$qty}.");
+            }
+
+            if (bccomp($qtyOnHandBaru, $qtyReservedBaru, 4) < 0) {
+                $tersediaBebas = bcsub($qtyOnHand, $qtyReserved, 4);
+                $tersediaBebas = bccomp($tersediaBebas, '0', 4) > 0 ? $tersediaBebas : '0';
+                $tambahanDiLuarReservasi = bcsub($qty, $qtyRelease, 4);
+                throw new RuntimeException(
+                    "Stok bebas tidak mencukupi untuk sisa penjualan di luar reservasi. Tersedia bebas {$tersediaBebas}, diminta {$tambahanDiLuarReservasi}."
+                );
+            }
+
+            $alokasiBatch = null;
+            if ($this->stokBatch->pelacakanAktif($entitasId, $barangId)) {
+                $alokasiBatch = $this->stokBatch->alokasiKeluar(
+                    gudangId: $gudangId,
+                    barangId: $barangId,
+                    qty: $qty,
+                    idBatch: $idBatch,
+                    izinkanBatchKedaluwarsa: $izinkanBatchKedaluwarsa,
+                );
+            }
+
+            $hppTetap = (string) $stok->hpp_rata2;
+            $nilaiKeluar = bcmul($qty, $hppTetap, 2);
+            $nilaiBaru = bcsub((string) $stok->nilai_persediaan, $nilaiKeluar, 2);
+
+            Stok::query()
+                ->where('id_gudang', $gudangId)
+                ->where('id_barang', $barangId)
+                ->update([
+                    'qty_on_hand' => $qtyOnHandBaru,
+                    'qty_reserved' => $qtyReservedBaru,
+                    'nilai_persediaan' => $nilaiBaru,
+                    'updated_at' => now(),
+                ]);
+            self::notifikasiJikaMencapaiMinimum($entitasId, $barangId, $qtyTersediaSebelum);
+
+            $kartuStok = KartuStok::create([
+                'id_entitas' => $entitasId,
+                'id_gudang' => $gudangId,
+                'id_barang' => $barangId,
+                'tanggal' => $tanggal ?? now()->toDateString(),
+                'jenis_mutasi' => 'OUT',
+                'ref_tipe' => $refTipe,
+                'ref_id' => $refId,
+                'qty_masuk' => '0',
+                'qty_keluar' => $qty,
+                'harga_satuan' => $hppTetap,
+                'nilai_mutasi' => $nilaiKeluar,
+                'saldo_qty' => $qtyOnHandBaru,
+                'saldo_nilai' => $nilaiBaru,
+                'hpp_rata2_setelah' => $hppTetap,
+                'created_by' => $createdBy,
+            ]);
+
+            if ($alokasiBatch !== null) {
+                $this->stokBatch->catatPengeluaran($kartuStok, $alokasiBatch);
+            }
+
+            return $kartuStok;
+        });
+    }
+
     public function hppSaatIni(int $gudangId, int $barangId): string
     {
         return (string) (DB::table('stok')
