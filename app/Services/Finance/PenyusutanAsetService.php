@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Log;
  *  - Metode Garis Lurus (Straight-Line) bulanan:
  *      Beban / bulan = round((nilai_perolehan - nilai_residu) / umur_bulan)
  *  - Idempoten penuh: setiap pasangan (aset, tahun, bulan) memiliki nomor nota unik
- *    `PNY-YYYYMM-{id_aset}` pada tabel flat `jurnal` tenant (database `kdmp_acc_{id}`).
+ *    `PNY-YYYYMM-{id_aset}` pada tabel flat `jurnal` tenant (database `ent_acc_{id}`).
  *    Menjalankan ulang untuk bulan yang sama tidak pernah menggandakan jurnal maupun akumulasi.
  *  - Otomatis berhenti jika:
  *      - Kategori `tanah` atau `umur_bulan <= 0`

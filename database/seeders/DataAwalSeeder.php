@@ -169,7 +169,7 @@ class DataAwalSeeder extends Seeder
             );
 
             // Periode akuntansi sekarang dikelola langsung di tabel `periode_tutup`
-            // pada database akuntansi masing-masing entitas (kdmp_acc_{id}).
+            // pada database akuntansi masing-masing entitas (ent_acc_{id}).
 
             $suffixDesa = strtolower(str_replace(' ', '', $desa['kode']));
             $daftarAkun = [

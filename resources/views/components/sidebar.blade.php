@@ -14,7 +14,7 @@
         [
             'title' => 'Master Data',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
-            'match' => 'master.entitas.*,master.pengguna.*,master.kategori-komoditas.*,master.master-komoditas.*,master.item-komoditas.*,master.pihak.*,master.gudang.*',
+            'match' => 'master.entitas.*,master.pengguna.*,master.kategori-komoditas.*,master.master-komoditas.*,master.item-komoditas.*,master.komoditas.*,master.satuan.*,master.barang.*,master.pihak.*,master.gudang.*',
             'roles' => ['surveyor', 'manajer'],
             'items' => [
                 ['label' => 'Entitas', 'route' => 'master.entitas.index', 'match' => 'master.entitas.*', 'super_admin_only' => true],
@@ -22,6 +22,9 @@
                 ['label' => 'Kategori Komoditas', 'route' => 'master.kategori-komoditas.index', 'match' => 'master.kategori-komoditas.*', 'roles' => ['surveyor', 'manajer']],
                 ['label' => 'Master Komoditas', 'route' => 'master.master-komoditas.index', 'match' => 'master.master-komoditas.*', 'roles' => ['surveyor', 'manajer']],
                 ['label' => 'Item/Subjenis Komoditas', 'route' => 'master.item-komoditas.index', 'match' => 'master.item-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Komoditas', 'route' => 'master.komoditas.index', 'match' => 'master.komoditas.*', 'roles' => ['manajer']],
+                ['label' => 'Satuan Ukur', 'route' => 'master.satuan.index', 'match' => 'master.satuan.*', 'roles' => ['manajer']],
+                ['label' => 'Barang', 'route' => 'master.barang.index', 'match' => 'master.barang.index,master.barang.create,master.barang.edit,master.barang.show', 'roles' => ['manajer']],
                 ['label' => 'Pihak/Mitra', 'route' => 'master.pihak.index', 'match' => 'master.pihak.*', 'roles' => ['manajer']],
                 ['label' => 'Gudang', 'route' => 'master.gudang.index', 'match' => 'master.gudang.*', 'roles' => ['manajer']],
             ]
