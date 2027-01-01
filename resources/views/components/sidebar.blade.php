@@ -14,26 +14,33 @@
         [
             'title' => 'Master Data',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
-            'match' => 'master.entitas.*,master.pengguna.*,master.komoditas.*,master.satuan.*,master.barang.*,master.pihak.*,master.gudang.*',
-            'roles' => ['manajer'],
+            'match' => 'master.entitas.*,master.pengguna.*,master.kategori-komoditas.*,master.master-komoditas.*,master.item-komoditas.*,master.komoditas.*,master.satuan.*,master.barang.*,master.pihak.*,master.gudang.*',
+            'roles' => ['surveyor', 'manajer'],
             'items' => [
                 ['label' => 'Entitas', 'route' => 'master.entitas.index', 'match' => 'master.entitas.*', 'super_admin_only' => true],
                 ['label' => 'Kelola Staf', 'route' => 'master.pengguna.index', 'match' => 'master.pengguna.*', 'roles' => ['manajer']],
-                ['label' => 'Komoditas', 'route' => 'master.komoditas.index', 'match' => 'master.komoditas.*'],
-                ['label' => 'Satuan Ukur', 'route' => 'master.satuan.index', 'match' => 'master.satuan.*'],
-                ['label' => 'Barang', 'route' => 'master.barang.index', 'match' => 'master.barang.index,master.barang.create,master.barang.edit,master.barang.show'],
-                ['label' => 'Pihak/Mitra', 'route' => 'master.pihak.index', 'match' => 'master.pihak.*'],
-                ['label' => 'Gudang', 'route' => 'master.gudang.index', 'match' => 'master.gudang.*'],
+                ['label' => 'Kategori Komoditas', 'route' => 'master.kategori-komoditas.index', 'match' => 'master.kategori-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Master Komoditas', 'route' => 'master.master-komoditas.index', 'match' => 'master.master-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Item/Subjenis Komoditas', 'route' => 'master.item-komoditas.index', 'match' => 'master.item-komoditas.*', 'roles' => ['surveyor', 'manajer']],
+                ['label' => 'Komoditas', 'route' => 'master.komoditas.index', 'match' => 'master.komoditas.*', 'roles' => ['manajer']],
+                ['label' => 'Satuan Ukur', 'route' => 'master.satuan.index', 'match' => 'master.satuan.*', 'roles' => ['manajer']],
+                ['label' => 'Barang', 'route' => 'master.barang.index', 'match' => 'master.barang.index,master.barang.create,master.barang.edit,master.barang.show', 'roles' => ['manajer']],
+                ['label' => 'Pihak/Mitra', 'route' => 'master.pihak.index', 'match' => 'master.pihak.*', 'roles' => ['manajer']],
+                ['label' => 'Gudang', 'route' => 'master.gudang.index', 'match' => 'master.gudang.*', 'roles' => ['manajer']],
             ]
         ],
         [
             'title' => 'Survei & Pemetaan',
             'icon' => '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>',
-            'match' => 'survei.*',
+            'match' => 'survei.*,pendataan.*',
             'roles' => ['surveyor', 'manajer'],
             'items' => [
-                ['label' => 'Pendataan Penduduk', 'route' => 'pendataan.penduduk.index', 'match' => 'pendataan.penduduk.*'],
-                ['label' => 'Profil Petani', 'route' => 'pendataan.petani.index', 'match' => 'pendataan.petani.*'],
+                ['label' => 'Dashboard Pendataan', 'route' => 'pendataan.dashboard', 'match' => 'pendataan.dashboard'],
+                ['label' => 'Data Penduduk', 'route' => 'pendataan.penduduk.index', 'match' => 'pendataan.penduduk.*'],
+                ['label' => 'Data Komoditas', 'route' => 'pendataan.komoditas.index', 'match' => 'pendataan.komoditas.*,pendataan.potensi.*'],
+                ['label' => 'Data Produsen', 'route' => 'pendataan.petani.index', 'match' => 'pendataan.petani.*,pendataan.petani-komoditas.*'],
+                ['label' => 'Rekapitulasi Desa', 'route' => 'pendataan.rekapitulasi', 'match' => 'pendataan.rekapitulasi*'],
+                ['label' => 'Survei', 'route' => 'pendataan.survei.index', 'match' => 'pendataan.survei.*'],
             ]
         ],
         [
@@ -127,22 +134,32 @@
     ];
 @endphp
 
-<aside class="flex h-screen w-72 shrink-0 flex-col bg-ink-950 text-paper-100 shadow-xl z-50">
+<aside class="flex h-screen h-[100dvh] w-72 max-w-[85vw] sm:max-w-xs shrink-0 flex-col bg-ink-950 text-paper-100 shadow-xl z-50">
 
-    {{-- Logo --}}
-    <a href="{{ route('dashboard') }}" class="flex items-center gap-3 border-b border-ink-800 px-6 py-5 hover:bg-ink-900 transition-colors">
-        <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-padi-500 font-display text-lg font-bold text-ink-950 shadow-sm">
-            K
-        </span>
-        <div class="leading-tight">
-            <p class="font-display text-base font-semibold tracking-tight text-white">
-                KDMP
-            </p>
-            <p class="text-[10px] text-paper-400 uppercase tracking-widest mt-0.5">
-                Koperasi Desa Merah Putih
-            </p>
-        </div>
-    </a>
+    {{-- Logo & Mobile Close --}}
+    <div class="flex items-center justify-between border-b border-ink-800 px-5 sm:px-6 py-4 sm:py-5">
+        <a href="{{ route('dashboard') }}" @click="if(isMobile) sidebarOpen = false" class="flex items-center gap-3 hover:opacity-90 transition-opacity min-w-0">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-padi-500 font-display text-lg font-bold text-ink-950 shadow-sm">
+                K
+            </span>
+            <div class="leading-tight min-w-0">
+                <p class="font-display text-base font-semibold tracking-tight text-white truncate">
+                    KDMP
+                </p>
+                <p class="text-[10px] text-paper-400 uppercase tracking-widest mt-0.5 truncate">
+                    Koperasi Desa Merah Putih
+                </p>
+            </div>
+        </a>
+        <button type="button"
+                @click="sidebarOpen = false"
+                class="lg:hidden p-1.5 text-paper-400 hover:text-white hover:bg-ink-800 rounded-lg focus:outline-none transition-colors shrink-0"
+                aria-label="Tutup menu navigasi">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </button>
+    </div>
 
     {{-- Navigation --}}
     <nav id="sidebar-nav" class="flex-1 overflow-y-auto px-4 py-5 custom-scrollbar">

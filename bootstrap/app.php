@@ -26,5 +26,13 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->respond(function (\Symfony\Component\HttpFoundation\Response $response, \Throwable $e, \Illuminate\Http\Request $request) {
+            if ($response->getStatusCode() === 419 && ! $request->expectsJson()) {
+                return redirect()
+                    ->back()
+                    ->with('warning', 'Sesi halaman telah diperbarui. Silakan ulangi kembali.');
+            }
+
+            return $response;
+        });
     })->create();

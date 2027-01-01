@@ -20,6 +20,7 @@ class Petani extends Model
         'id_wilayah',
         'nama_lengkap',
         'nomor_hp',
+        'dusun',
         'alamat',
         'rt',
         'rw',
@@ -27,6 +28,23 @@ class Petani extends Model
         'kecamatan',
         'kabupaten',
     ];
+
+    public function getLokasiDusunAttribute(): string
+    {
+        $dusun = trim((string) ($this->dusun ?? ''));
+        if ($dusun !== '') {
+            return $dusun;
+        }
+
+        $extracted = \App\Support\AlamatHelper::extractDusunFromAddress($this->alamat);
+        if ($extracted !== null && $extracted !== '') {
+            return $extracted;
+        }
+
+        $alamat = trim((string) ($this->alamat ?? ''));
+
+        return $alamat !== '' ? $alamat : 'Belum tercatat';
+    }
 
     public function wilayah(): BelongsTo
     {
@@ -36,7 +54,7 @@ class Petani extends Model
     public function items(): BelongsToMany
     {
         return $this->belongsToMany(ItemKomoditas::class, 'potensi_produksi_petani', 'petani_id', 'item_komoditas_id')
-            ->withPivot('id', 'luas_lahan_ha', 'estimasi_volume_panen', 'satuan', 'periode_panen', 'harga_satuan', 'total_nilai', 'keterangan')
+            ->withPivot('id', 'luas_lahan_ha', 'kapasitas_produksi', 'satuan_kapasitas', 'estimasi_volume_panen', 'satuan', 'periode_panen', 'tanggal_pendataan', 'pola_panen', 'frekuensi_per_tahun', 'interval_tahun', 'bulan_panen', 'harga_satuan', 'total_nilai', 'keterangan')
             ->withTimestamps();
     }
 

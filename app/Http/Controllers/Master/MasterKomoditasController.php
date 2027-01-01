@@ -7,6 +7,8 @@ use App\Models\Master\KategoriKomoditas;
 use App\Models\Master\MasterKomoditas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class MasterKomoditasController extends Controller
@@ -16,15 +18,19 @@ class MasterKomoditasController extends Controller
         $kategoriId = $request->query('kategori_id');
         $search = trim((string) $request->query('q', ''));
 
-        $query = MasterKomoditas::with('kategori')->withCount('items');
+        $query = MasterKomoditas::with('kategori')
+            ->excludeLainnya()
+            ->withCount('items');
 
         if ($kategoriId) {
             $query->where('id_kategori', $kategoriId);
         }
 
         if ($search !== '') {
-            $query->where('nama', 'like', "%{$search}%")
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
                   ->orWhere('kode', 'like', "%{$search}%");
+            });
         }
 
         $items = $query->orderBy('nama')->paginate(15)->withQueryString();
@@ -55,7 +61,6 @@ class MasterKomoditasController extends Controller
             'id_kategori' => ['required', 'exists:kategori_komoditas,id'],
             'kode' => ['required', 'string', 'max:30', 'unique:master_komoditas,kode'],
             'nama' => ['required', 'string', 'max:100'],
-            'deskripsi' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
         ]);
 
@@ -82,7 +87,6 @@ class MasterKomoditasController extends Controller
             'id_kategori' => ['required', 'exists:kategori_komoditas,id'],
             'kode' => ['required', 'string', 'max:30', 'unique:master_komoditas,kode,' . $masterKomoditas->id],
             'nama' => ['required', 'string', 'max:100'],
-            'deskripsi' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
         ]);
 
@@ -94,12 +98,23 @@ class MasterKomoditasController extends Controller
 
     public function destroy(MasterKomoditas $masterKomoditas): RedirectResponse
     {
-        if ($masterKomoditas->items()->count() > 0) {
-            return back()->with('error', 'Master komoditas tidak dapat dihapus karena masih memiliki Item/Subjenis komoditas terkait.');
-        }
+        DB::transaction(function () use ($masterKomoditas) {
+            $itemIds = $masterKomoditas->items()->pluck('id')->all();
 
-        $masterKomoditas->delete();
-        return redirect()->route('master.master-komoditas.index')->with('success', 'Master komoditas berhasil dihapus.');
+            if (! empty($itemIds)) {
+                DB::table('potensi_produksi_petani')->whereIn('item_komoditas_id', $itemIds)->delete();
+                if (Schema::hasTable('survei_pertanyaan_komoditas')) {
+                    DB::table('survei_pertanyaan_komoditas')->whereIn('item_komoditas_id', $itemIds)->delete();
+                }
+                if (Schema::hasTable('referensi_komoditas')) {
+                    DB::table('referensi_komoditas')->whereIn('item_komoditas_id', $itemIds)->delete();
+                }
+                DB::table('item_komoditas')->whereIn('id', $itemIds)->delete();
+            }
+
+            $masterKomoditas->delete();
+        });
+
+        return redirect()->route('master.master-komoditas.index')->with('success', 'Master komoditas beserta item terkait berhasil dihapus.');
     }
 }
-
