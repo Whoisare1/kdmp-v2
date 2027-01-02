@@ -4,7 +4,7 @@
  * Template default setting_jurnal per jenis transaksi (konsep dosen).
  *
  * Satu-satunya sumber template di aplikasi. Saat database akuntansi entitas
- * (kdmp_acc_{id}) dibuat/disinkronkan, baris-baris ini otomatis di-seed ke
+ * (ent_acc_{id}) dibuat/disinkronkan, baris-baris ini otomatis di-seed ke
  * tabel `setting_jurnal` di database tenant tersebut (tanpa menimpa jenis
  * transaksi yang sudah dikustomisasi entitas).
  *

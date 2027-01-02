@@ -30,12 +30,15 @@ class DashboardController extends Controller
 
         $bankMap = Coa::bankMapForEntitas($idEntitas ? (int) $idEntitas : null);
 
-        // 1. Posisi Saldo Akhir per Bulan dari buku_besar
+        // 1. Posisi Saldo Akhir per Bulan dari buku_besar (disamakan dengan LaporanController::neraca)
+        $allGroups = ['Aktiva', 'Kewajiban', 'Modal', 'Pendapatan', 'HPP', 'Biaya'];
+
         $saldoRows = DB::connection('akuntansi')->table('buku_besar as b')
             ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
             ->when($idEntitas, fn ($q) => $q->where('b.id_entitas', $idEntitas))
             ->where('b.tahun_jurnal', $tahun)
             ->where('b.bulan_jurnal', $bulan)
+            ->whereIn('c.kelompok', $allGroups)
             ->where('c.is_transaction', 'T')
             ->select([
                 'b.kode_anak',
@@ -54,7 +57,14 @@ class DashboardController extends Controller
                 if (isset($bankMap[$row->kode_anak])) {
                     $row->nama_rekening = $bankMap[$row->kode_anak]->nama;
                 }
-                $row->saldo = (float) $row->saldo;
+                // Akun kontra (mis. Akumulasi Penyusutan 1212/1215/1217, Retur/Diskon 4212/4213)
+                // tersimpan positif sesuai posisi normalnya di buku_besar, namun mengurangi kelompok induknya.
+                $posisiNormalKelompok = match ($row->kelompok) {
+                    'Aktiva', 'HPP', 'Biaya' => 'D',
+                    default => 'K',
+                };
+                $saldo = (float) $row->saldo;
+                $row->saldo = ($row->posisi_normal !== $posisiNormalKelompok) ? -$saldo : $saldo;
                 return $row;
             });
 
@@ -80,42 +90,10 @@ class DashboardController extends Controller
         $totalKewajiban = (float) $kewajibanRows->sum('saldo');
         $totalModal    = (float) $modalRows->sum('saldo');
 
-        // 2. Laba/Rugi Tahun Berjalan (s.d. bulan dipilih)
-        $lrRows = DB::connection('akuntansi')->table('buku_besar as b')
-            ->join('master_coa as c', 'c.kode_anak', '=', 'b.kode_anak')
-            ->when($idEntitas, fn ($q) => $q->where('b.id_entitas', $idEntitas))
-            ->where('b.tahun_jurnal', $tahun)
-            ->whereBetween('b.bulan_jurnal', [1, $bulan])
-            ->whereIn('c.kelompok', ['Pendapatan', 'HPP', 'Biaya'])
-            ->where('c.is_transaction', 'T')
-            ->groupBy('c.kelompok', 'c.posisi_normal')
-            ->select([
-                'c.kelompok',
-                'c.posisi_normal',
-                DB::raw('SUM(b.debet) as sum_debet'),
-                DB::raw('SUM(b.kredit) as sum_kredit'),
-            ])
-            ->get();
-
-        $totalPendapatan = 0.0;
-        $totalHpp        = 0.0;
-        $totalBiaya      = 0.0;
-
-        foreach ($lrRows as $lr) {
-            if ($lr->kelompok === 'Pendapatan') {
-                $totalPendapatan += ($lr->posisi_normal === 'K')
-                    ? ((float) $lr->sum_kredit - (float) $lr->sum_debet)
-                    : ((float) $lr->sum_debet - (float) $lr->sum_kredit);
-            } elseif ($lr->kelompok === 'HPP') {
-                $totalHpp += ($lr->posisi_normal === 'D')
-                    ? ((float) $lr->sum_debet - (float) $lr->sum_kredit)
-                    : ((float) $lr->sum_kredit - (float) $lr->sum_debet);
-            } elseif ($lr->kelompok === 'Biaya') {
-                $totalBiaya += ($lr->posisi_normal === 'D')
-                    ? ((float) $lr->sum_debet - (float) $lr->sum_kredit)
-                    : ((float) $lr->sum_kredit - (float) $lr->sum_debet);
-            }
-        }
+        // 2. Laba/Rugi Tahun Berjalan (s.d. bulan dipilih) — disamakan dengan LaporanController::neraca
+        $totalPendapatan = (float) $saldoRows->where('kelompok', 'Pendapatan')->sum('saldo');
+        $totalHpp        = (float) $saldoRows->where('kelompok', 'HPP')->sum('saldo');
+        $totalBiaya      = (float) $saldoRows->where('kelompok', 'Biaya')->sum('saldo');
 
         $labaBersih   = $totalPendapatan - $totalHpp - $totalBiaya;
         $totalPassiva = $totalKewajiban + $totalModal + $labaBersih;

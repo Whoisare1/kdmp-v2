@@ -75,6 +75,7 @@
             'items' => [
                 ['label' => 'Order Pembelian', 'route' => 'pembelian.pembelian.index', 'match' => 'pembelian.pembelian.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
                 ['label' => 'Retur Pembelian', 'route' => 'pembelian.retur.index', 'match' => 'pembelian.retur.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
+                ['label' => 'Pengambilan Konsinyasi', 'route' => 'pembelian.konsinyasi.create', 'match' => 'pembelian.konsinyasi.*', 'roles' => ['pembelian', 'admin_gudang', 'manajer']],
                 ['label' => 'Order Penjualan', 'route' => 'penjualan.penjualan.index', 'match' => 'penjualan.penjualan.*', 'roles' => ['kasir', 'manajer']],
                 ['label' => 'Retur Penjualan', 'route' => 'penjualan.retur.index', 'match' => 'penjualan.retur.*', 'roles' => ['kasir', 'manajer']],
             ]
@@ -87,6 +88,7 @@
             'items' => [
                 ['label' => 'Pengiriman', 'route' => 'konsinyasi.pengiriman.index', 'match' => 'konsinyasi.pengiriman.*'],
                 ['label' => 'Stok Konsinyasi', 'route' => 'konsinyasi.stok.index', 'match' => 'konsinyasi.stok.*'],
+                ['label' => 'Susut Konsinyasi', 'route' => 'konsinyasi.susut.index', 'match' => 'konsinyasi.susut.*'],
                 ['label' => 'Retur Konsinyasi', 'route' => 'konsinyasi.retur.index', 'match' => 'konsinyasi.retur.*'],
                 ['label' => 'Susut Konsinyasi', 'route' => 'konsinyasi.susut.index', 'match' => 'konsinyasi.susut.*'],
                 ['label' => 'Rekonsiliasi', 'route' => 'konsinyasi.rekonsiliasi.index', 'match' => 'konsinyasi.rekonsiliasi.*'],

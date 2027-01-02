@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  * TenantAkuntansiService — Mengelola isolasi Database-per-Tenant untuk modul Akuntansi V2.
  *
  * Filosofi Dosen:
- *   Setiap Entitas / Koperasi / Toko memiliki database fisik akuntansi sendiri (kdmp_acc_{id}).
+ *   Setiap Entitas / Koperasi / Toko memiliki database fisik akuntansi sendiri (ent_acc_{id}).
  *   Database tersebut HANYA memuat 6 tabel (sesuai akunting_tables.sql dosen):
  *     1. master_coa      — bagan akun (dosen: coa)
  *     2. jurnal          — jurnal flat + saldo berjalan per baris
@@ -27,15 +27,15 @@ class TenantAkuntansiService
 {
     /**
      * Prefix nama database akuntansi per tenant.
-     * Lokal default: `kdmp_acc_` -> `kdmp_acc_1`, `kdmp_acc_2`, ...
-     * cPanel Rumahweb: set `DB_AKUNTANSI_PREFIX=usercpanel_kdmp_acc_` di .env
-     * sehingga menjadi `usercpanel_kdmp_acc_1`, `usercpanel_kdmp_acc_2`, ...
+     * Lokal default: `ent_acc_` -> `ent_acc_1`, `ent_acc_2`, ...
+     * cPanel Rumahweb: set `DB_AKUNTANSI_PREFIX=usercpanel_ent_acc_` di .env
+     * sehingga menjadi `usercpanel_ent_acc_1`, `usercpanel_ent_acc_2`, ...
      */
     public static function databasePrefix(): string
     {
-        $prefix = (string) config('database.connections.akuntansi.tenant_prefix', 'kdmp_acc_');
+        $prefix = (string) config('database.connections.akuntansi.tenant_prefix', 'ent_acc_');
 
-        return $prefix !== '' ? $prefix : 'kdmp_acc_';
+        return $prefix !== '' ? $prefix : 'ent_acc_';
     }
 
     /**
@@ -65,10 +65,12 @@ class TenantAkuntansiService
         $legacyNames = ['', 'kdmp', 'kdmp_akuntansi_v2', 'kdmp_test'];
         $prefix = self::databasePrefix();
 
-        // Jika masih kosong, legacy, atau bekas lokal `kdmp_acc_{id}` padahal hosting memakai prefix cPanel
+        $localDefaultNames = ['ent_acc_' . $idEntitas, 'kdmp_acc_' . $idEntitas];
+
+        // Jika masih kosong, legacy, atau bekas prefix lokal (`ent_acc_{id}` / `kdmp_acc_{id}`) padahal prefix aktif berbeda
         if (
             in_array($storedName, $legacyNames, true)
-            || ($prefix !== 'kdmp_acc_' && $storedName === 'kdmp_acc_' . $idEntitas)
+            || ($storedName !== $prefix . $idEntitas && in_array($storedName, $localDefaultNames, true))
         ) {
             return self::defaultDatabaseNameForEntitas($idEntitas);
         }

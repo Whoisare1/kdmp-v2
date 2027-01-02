@@ -14,16 +14,11 @@ class SuperAdminAksesSemuaModulTest extends TestCase
     {
         parent::setUp();
 
-        $superAdmin = Pengguna::whereNull('id_entitas')
-            ->whereHas('peran', fn ($query) => $query->where('kode', 'super_admin'));
-
-        if ($superAdmin->doesntExist()) {
+        if (Pengguna::whereNull('id_entitas')->doesntExist()) {
             $this->seed();
         }
 
-        $this->superAdmin = Pengguna::whereNull('id_entitas')
-            ->whereHas('peran', fn ($query) => $query->where('kode', 'super_admin'))
-            ->firstOrFail();
+        $this->superAdmin = Pengguna::whereNull('id_entitas')->firstOrFail();
     }
 
     public function test_superadmin_dapat_mengakses_seluruh_modul_tanpa_error_403(): void

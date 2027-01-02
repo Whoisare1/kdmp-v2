@@ -50,10 +50,13 @@ class StokMinimumNotificationService
         );
 
         $jumlahTerkirim = 0;
+        // Pada katalog hak akses saat ini, "manajer" adalah perencana/pimpinan
+        // koperasi. Admin Gudang tetap menerima notifikasi stok pada command
+        // gudang:cek-stok-minimum, sedangkan rekomendasi pengadaan masuk ke sini.
         $penerima = Pengguna::query()
             ->where('id_entitas', $entitasId)
             ->where('is_active', true)
-            ->whereHas('peran', fn ($query) => $query->where('kode', 'manajer'))
+            ->whereHas('peran', fn ($query) => $query->whereIn('kode', ['manajer', 'perencana_koperasi']))
             ->get();
 
         foreach ($penerima as $manajer) {

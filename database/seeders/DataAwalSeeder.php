@@ -78,7 +78,7 @@ class DataAwalSeeder extends Seeder
 
         $beras = DB::table('komoditas')->updateOrInsert(
             ['nama' => 'Beras'],
-            ['kategori' => 'pertanian', 'is_active' => true, 'updated_at' => now(), 'created_at' => now()]
+            ['kategori' => 'pangan', 'is_active' => true, 'updated_at' => now(), 'created_at' => now()]
         );
         $berasId = DB::table('komoditas')->where('nama', 'Beras')->value('id');
         $sembakoId = DB::table('master_unit_usaha')->where('kode_unit_usaha', 'SEMBAKO')->value('id_unit_usaha');
@@ -169,7 +169,7 @@ class DataAwalSeeder extends Seeder
             );
 
             // Periode akuntansi sekarang dikelola langsung di tabel `periode_tutup`
-            // pada database akuntansi masing-masing entitas (kdmp_acc_{id}).
+            // pada database akuntansi masing-masing entitas (ent_acc_{id}).
 
             $suffixDesa = strtolower(str_replace(' ', '', $desa['kode']));
             $daftarAkun = [
